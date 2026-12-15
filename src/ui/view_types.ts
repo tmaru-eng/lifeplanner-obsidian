@@ -10,6 +10,10 @@ export const HAVE_DO_BE_VIEW_TYPE = "lifeplanner-have-do-be";
 export const PROMISE_VIEW_TYPE = "lifeplanner-promise";
 export const VALUES_VIEW_TYPE = "lifeplanner-values";
 export const TEMPLATE_SECTION_VIEW_TYPE = "lifeplanner-template";
+export const CYCLE_TODAY_VIEW_TYPE = "lifeplanner-cycle-today";
+export const CYCLE_WEEK_VIEW_TYPE = "lifeplanner-cycle-week";
+export const CYCLE_GOALS_VIEW_TYPE = "lifeplanner-cycle-goals";
+export const CYCLE_REVIEW_VIEW_TYPE = "lifeplanner-cycle-review";
 
 export type LifePlannerViewType =
   | typeof DASHBOARD_VIEW_TYPE
@@ -23,4 +27,8 @@ export type LifePlannerViewType =
   | typeof VALUES_VIEW_TYPE
   | typeof HAVE_DO_BE_VIEW_TYPE
   | typeof PROMISE_VIEW_TYPE
-  | typeof TEMPLATE_SECTION_VIEW_TYPE;
+  | typeof TEMPLATE_SECTION_VIEW_TYPE
+  | typeof CYCLE_TODAY_VIEW_TYPE
+  | typeof CYCLE_WEEK_VIEW_TYPE
+  | typeof CYCLE_GOALS_VIEW_TYPE
+  | typeof CYCLE_REVIEW_VIEW_TYPE;
