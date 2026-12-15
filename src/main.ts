@@ -20,6 +20,7 @@ import {
   DASHBOARD_VIEW_TYPE,
   MISSION_VIEW_TYPE,
   CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
@@ -32,9 +33,10 @@ const CYCLE_VIEW_TYPES = [
   CYCLE_WEEK_VIEW_TYPE,
   CYCLE_GOALS_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
 ];
 import { CycleView } from "./ui/cycle_view";
-import { CYCLE_NAV_GROUP, NavTarget, navTargetKey, normalizeNavLayout } from "./ui/navigation";
+import { CYCLE_NAV_GROUP, NavTarget, buildDefaultNavLayout, navTargetKey, normalizeNavLayout } from "./ui/navigation";
 import {
   DEFAULT_TEMPLATE_IDS,
   CustomTemplateDefinition,
@@ -96,6 +98,7 @@ export default class LifePlannerPlugin extends Plugin {
     this.registerView(CYCLE_WEEK_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "week"));
     this.registerView(CYCLE_GOALS_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "goals"));
     this.registerView(CYCLE_REVIEW_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "review"));
+    this.registerView(CYCLE_MISSION_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "mission"));
     this.addCommand({
       id: "open-cycle-today",
       name: "サイクル：今日を開く",
@@ -306,6 +309,16 @@ export default class LifePlannerPlugin extends Plugin {
       merged.templateOrder = [...filtered, ...missing];
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
+    if (!data?.navV2) {
+      // ナビを1段（メイン＋その他）に作り直す。前の並びは navLayoutBackup に残す（1回だけ）
+      merged.navLayoutBackup = merged.navLayout;
+      merged.navLayout = buildDefaultNavLayout();
+      merged.navV2 = true;
+      merged.cycleNavAdded = true;
+      this.settings = merged;
+      await this.saveSettings();
+      return;
+    }
     if (!data?.cycleNavAdded) {
       // 保存済みのナビにもサイクルを出す（1回だけ。あとで消した人には戻さない）
       const hasCycle = merged.navLayout.some((group) =>

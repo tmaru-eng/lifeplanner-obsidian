@@ -1,5 +1,7 @@
+import { Menu } from "obsidian";
 import {
   CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
@@ -47,14 +49,16 @@ export type NavLayoutGroup = {
 
 export type NavLayout = NavLayoutGroup[];
 
+// 1段目に並ぶ主なタブ。使う頻度の順（毎日 → 毎週 → ときどき）。
 export const CYCLE_NAV_GROUP: NavGroup = {
   id: "cycle",
-  label: "サイクル",
+  label: "メイン",
   items: [
     { label: "今日", viewType: CYCLE_TODAY_VIEW_TYPE },
     { label: "今週", viewType: CYCLE_WEEK_VIEW_TYPE },
-    { label: "目標ボード", viewType: CYCLE_GOALS_VIEW_TYPE },
     { label: "振り返り", viewType: CYCLE_REVIEW_VIEW_TYPE },
+    { label: "目標", viewType: CYCLE_GOALS_VIEW_TYPE },
+    { label: "ミッション", viewType: CYCLE_MISSION_VIEW_TYPE },
   ],
 };
 
@@ -62,20 +66,20 @@ export const NAV_GROUPS: NavGroup[] = [
   CYCLE_NAV_GROUP,
   {
     id: "operations",
-    label: "日常",
+    label: "計画・記録（以前の画面）",
     items: [
       { label: "ダッシュボード", viewType: DASHBOARD_VIEW_TYPE },
       { label: "週間計画", viewType: WEEKLY_PLAN_VIEW_TYPE },
       { label: "Inbox", viewType: INBOX_VIEW_TYPE },
       { label: "アクションプラン", viewType: GOAL_TASK_VIEW_TYPE },
       { label: "イシュー", viewType: ISSUES_VIEW_TYPE },
-      { label: "目標", viewType: GOALS_VIEW_TYPE },
+      { label: "目標（Goals.md）", viewType: GOALS_VIEW_TYPE },
       { label: "約束", viewType: PROMISE_VIEW_TYPE },
     ],
   },
   {
     id: "foundation",
-    label: "内省",
+    label: "内省（編集）",
     items: [
       { label: "ミッション", viewType: MISSION_VIEW_TYPE },
       { label: "価値観", viewType: VALUES_VIEW_TYPE },
@@ -341,6 +345,8 @@ export function renderNavigation(
   const hasEnabledTemplates = Array.isArray(extras.enabledTemplates);
   const enabledTemplateSet = new Set(extras.enabledTemplates ?? []);
   const nav = container.createEl("div", { cls: "lifeplanner-nav" });
+  // 見出しより先に作られた画面でも、ナビはいちばん上にそろえる
+  container.prepend(nav);
   const layout = normalizeNavLayout(navLayout);
   const templateLabels = extras.templateLabels;
   const viewKey = navTargetKey({ type: "view", viewType: activeViewType });
@@ -373,8 +379,6 @@ export function renderNavigation(
   const childTargets = (child: NavLayoutChild): NavTarget[] =>
     navChildHasItems(child) ? child.items : [child.target];
 
-  const groupTargets = (group: NavLayoutGroup): NavTarget[] =>
-    group.children.flatMap((child) => childTargets(child));
 
   const hasTargetKey = (targets: NavTarget[], key: string): boolean =>
     targets.some((target) => navTargetKey(target) === key);
@@ -389,9 +393,9 @@ export function renderNavigation(
     return targets.find((target) => navTargetKey(target) === key) ?? null;
   };
 
-  const visibleGroups = layout
-    .map((group) => {
-      const children = group.children.flatMap((child) => {
+  const visibleGroups: NavLayoutGroup[] = layout
+    .map((group): NavLayoutGroup => {
+      const children = group.children.flatMap((child): NavLayoutChild[] => {
         if (navChildHasItems(child)) {
           const items = child.items.filter((target) => isTargetVisible(target));
           if (items.length === 0) {
@@ -427,49 +431,62 @@ export function renderNavigation(
   lastVisitedByGroup[activeGroup.label] = activeKey;
   lastVisitedByChild[`${activeGroup.label}::${activeChild.label}`] = activeKey;
 
-  const groupRow = nav.createEl("div", { cls: "lifeplanner-nav-groups" });
-  visibleGroups.forEach((group) => {
-    const button = groupRow.createEl("button", {
-      text: group.label,
-      cls: "lifeplanner-nav-group",
+  // 1段目：最初のグループ（メイン）のタブ。ほかのグループは「その他」のメニューへ。
+  const primary = visibleGroups[0];
+  const row = nav.createEl("div", { cls: "lifeplanner-nav-primary", attr: { role: "tablist" } });
+  const addTab = (label: string, active: boolean, onClick: () => void, extraCls = "") => {
+    const button = row.createEl("button", {
+      text: label,
+      cls: `lifeplanner-nav-tab-primary${extraCls ? ` ${extraCls}` : ""}`,
+      attr: { type: "button", role: "tab", "aria-selected": String(active) },
     });
-    button.setAttr("type", "button");
-    if (group === activeGroup) {
+    if (active) {
       button.classList.add("is-active");
       button.setAttr("aria-current", "page");
     }
-    button.addEventListener("click", () => {
-      const last = lastVisitedByGroup[group.label];
-      const targets = groupTargets(group);
+    button.addEventListener("click", onClick);
+    return button;
+  };
+  const openChild = (group: NavLayoutGroup, child: NavLayoutChild) => {
+    if (navChildHasItems(child)) {
+      const last = lastVisitedByChild[`${group.label}::${child.label}`];
       const fallbackTarget: NavTarget = { type: "view", viewType: activeViewType };
-      const target = findTargetByKey(targets, last) ?? targets[0] ?? fallbackTarget;
-      onNavigate(target);
-    });
-  });
-
-  const childRow = nav.createEl("div", { cls: "lifeplanner-nav-children" });
-  activeGroup.children.forEach((child) => {
-    const button = childRow.createEl("button", {
-      text: child.label,
-      cls: "lifeplanner-nav-child",
-    });
-    button.setAttr("type", "button");
-    if (child === activeChild) {
-      button.classList.add("is-active");
-      button.setAttr("aria-current", "page");
+      onNavigate(findTargetByKey(child.items, last) ?? child.items[0] ?? fallbackTarget);
+      return;
     }
-    button.addEventListener("click", () => {
-      if (navChildHasItems(child)) {
-        const key = `${activeGroup.label}::${child.label}`;
-        const last = lastVisitedByChild[key];
-        const fallbackTarget: NavTarget = { type: "view", viewType: activeViewType };
-        const target = findTargetByKey(child.items, last) ?? child.items[0] ?? fallbackTarget;
-        onNavigate(target);
-        return;
-      }
-      onNavigate(child.target);
-    });
+    onNavigate(child.target);
+  };
+  primary.children.forEach((child) => {
+    addTab(child.label, activeGroup === primary && child === activeChild, () => openChild(primary, child));
   });
+  const others = visibleGroups.slice(1);
+  if (activeGroup !== primary) {
+    // 「その他」から開いた画面は、いまどこにいるか分かるよう1段目に仮のタブで出す
+    addTab(activeChild.label, true, () => openChild(activeGroup, activeChild), "is-extra");
+  }
+  if (others.length > 0) {
+    const more = addTab("その他", false, () => undefined, "is-more");
+    more.setAttr("aria-haspopup", "menu");
+    more.setAttr("aria-label", "その他の画面");
+    more.addEventListener("click", (event) => {
+      const menu = new Menu();
+      others.forEach((group, index) => {
+        if (index > 0) {
+          menu.addSeparator();
+        }
+        menu.addItem((item) => item.setTitle(group.label).setIsLabel(true));
+        group.children.forEach((child) => {
+          menu.addItem((item) =>
+            item
+              .setTitle(child.label)
+              .setChecked(group === activeGroup && child === activeChild)
+              .onClick(() => openChild(group, child))
+          );
+        });
+      });
+      menu.showAtMouseEvent(event);
+    });
+  }
 
   const shouldHideTabs =
     navChildHasItems(activeChild) &&

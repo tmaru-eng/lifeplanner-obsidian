@@ -19,6 +19,73 @@
   border-bottom: none;
 }
 
+/* 1段のタブ（メイン＋その他） */
+.lifeplanner-nav {
+  position: sticky;
+  top: calc(-1 * var(--size-4-4, 16px));
+  z-index: 2;
+  background: var(--background-primary);
+}
+
+.lifeplanner-nav-primary {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: -9px;
+}
+
+.lifeplanner-nav-primary::-webkit-scrollbar {
+  display: none;
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary,
+.lifeplanner-nav .lifeplanner-nav-tab-primary:hover,
+.lifeplanner-nav .lifeplanner-nav-tab-primary:focus {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary {
+  flex: none;
+  height: 40px;
+  padding: 0 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: 0.95em;
+  cursor: pointer;
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary:hover {
+  color: var(--text-normal);
+  background: transparent;
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-active {
+  color: var(--text-normal);
+  font-weight: 600;
+  border-bottom-color: var(--interactive-accent);
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-extra {
+  font-style: normal;
+  color: var(--text-accent);
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-more {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-more::after {
+  content: " ▾";
+  font-size: 0.8em;
+}
+
 .lifeplanner-nav-groups {
   display: inline-flex;
   gap: 6px;
@@ -2522,17 +2589,6 @@
   min-width: 0;
 }
 
-.lifeplanner-cycle .lifeplanner-nav-children,
-.lifeplanner-cycle .lifeplanner-nav-groups {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.lifeplanner-cycle .lifeplanner-nav-children > *,
-.lifeplanner-cycle .lifeplanner-nav-groups > * {
-  flex: none;
-}
 
 @container lpcycle (max-width: 640px) {
   .lp-cycle-head {
@@ -2574,4 +2630,31 @@
     max-height: none;
     overflow: visible;
   }
+}
+
+.lp-cycle-mission-doc .lp-cycle-markdown {
+  max-height: none;
+  overflow: visible;
+}
+
+.lp-cycle-mission-doc > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.lp-cycle-mission-doc > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-cycle-mission-doc > summary .lp-cycle-card-title::before {
+  content: "▸ ";
+  color: var(--text-faint);
+}
+
+.lp-cycle-mission-doc[open] > summary .lp-cycle-card-title::before {
+  content: "▾ ";
+}
+
+.lp-cycle-chip.is-solid {
+  border-style: solid;
 }

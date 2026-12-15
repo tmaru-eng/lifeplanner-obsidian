@@ -22,28 +22,36 @@ import {
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import { enableTapToBlur } from "./interaction";
 import { renderNavigation } from "./navigation";
+import { BUILTIN_TEMPLATE_BY_VIEW } from "../services/section_templates";
+import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
 import {
   CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
+  HAVE_DO_BE_VIEW_TYPE,
+  MISSION_VIEW_TYPE,
+  VALUES_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
   LifePlannerViewType,
 } from "./view_types";
 
-export type CycleMode = "today" | "week" | "goals" | "review";
+export type CycleMode = "today" | "week" | "goals" | "review" | "mission";
 
 const MODE_VIEW: Record<CycleMode, LifePlannerViewType> = {
   today: CYCLE_TODAY_VIEW_TYPE,
   week: CYCLE_WEEK_VIEW_TYPE,
   goals: CYCLE_GOALS_VIEW_TYPE,
   review: CYCLE_REVIEW_VIEW_TYPE,
+  mission: CYCLE_MISSION_VIEW_TYPE,
 };
 
 const MODE_TITLE: Record<CycleMode, string> = {
   today: "今日",
   week: "今週",
-  goals: "目標ボード",
+  goals: "目標",
   review: "振り返り",
+  mission: "ミッション",
 };
 
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
@@ -75,7 +83,7 @@ export class CycleView extends ItemView {
   }
 
   getDisplayText(): string {
-    return `サイクル：${MODE_TITLE[this.mode]}`;
+    return `LifePlanner：${MODE_TITLE[this.mode]}`;
   }
 
   getIcon(): string {
@@ -145,6 +153,8 @@ export class CycleView extends ItemView {
         await this.renderWeek(fragment);
       } else if (this.mode === "goals") {
         this.renderGoals(fragment);
+      } else if (this.mode === "mission") {
+        await this.renderMission(fragment);
       } else {
         await this.renderReview(fragment);
       }
@@ -663,7 +673,7 @@ export class CycleView extends ItemView {
       all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
     const head = parent.createDiv({ cls: "lp-cycle-head" });
     const text = head.createDiv({ cls: "lp-cycle-head-text" });
-    text.createDiv({ cls: "lp-cycle-title", text: "目標ボード" });
+    text.createDiv({ cls: "lp-cycle-title", text: "目標" });
     text.createDiv({ cls: "lp-cycle-sub", text: "目的と目標は自分で決める。やめるものは「見送り」へ" });
     const filter = head.createEl("select");
     filter.createEl("option", { value: "", text: "小目標をのぞく" });
@@ -796,6 +806,74 @@ export class CycleView extends ItemView {
       } else {
         card.createDiv({ cls: "lp-cycle-empty", text: "この月の記録はまだありません。" });
       }
+    }
+  }
+
+  // ---------- ミッション ----------
+
+  private async renderMission(parent: HTMLElement): Promise<void> {
+    const head = parent.createDiv({ cls: "lp-cycle-head" });
+    const text = head.createDiv({ cls: "lp-cycle-head-text" });
+    text.createDiv({ cls: "lp-cycle-title", text: "ミッション" });
+    text.createDiv({ cls: "lp-cycle-sub", text: "目標を決めるとき・週末の1on1で読み返す" });
+
+    // ミッション → 目標 のつながりを見せる
+    const goals = this.service
+      .listGoals()
+      .filter((g) => g.kind !== "小目標" && g.status === "進行中")
+      .sort((a, b) => goalLevel(a.kind) - goalLevel(b.kind));
+    const link = parent.createDiv({ cls: "lp-cycle-card lp-cycle-mission-goals" });
+    const lh = link.createDiv({ cls: "lp-cycle-card-head" });
+    lh.createSpan({ cls: "lp-cycle-card-title", text: "いま進めている目標" });
+    const toGoals = lh.createEl("a", { cls: "lp-cycle-link", text: "目標へ" });
+    toGoals.onclick = () => void this.plugin.navigateToTarget({ type: "view", viewType: CYCLE_GOALS_VIEW_TYPE }, this.leaf);
+    if (goals.length === 0) {
+      link.createDiv({ cls: "lp-cycle-muted", text: "まだありません。「目標」で候補から選ぶと、ここに出ます。" });
+    } else {
+      const chips = link.createDiv({ cls: "lp-cycle-chips" });
+      goals.forEach((goal) => {
+        const chip = chips.createEl("button", { cls: "lp-cycle-chip is-solid", text: goal.name });
+        chip.setAttr("title", goal.kind);
+        chip.onclick = () => void this.openFile(goal.file);
+      });
+    }
+
+    const sections: Array<[LifePlannerType, string, LifePlannerViewType]> = [
+      ["Mission", "ミッション", MISSION_VIEW_TYPE],
+      ["Values", "価値観", VALUES_VIEW_TYPE],
+      ["Have Do Be", "Have / Do / Be", HAVE_DO_BE_VIEW_TYPE],
+    ];
+    for (const [type, label, viewType] of sections) {
+      const path = resolveLifePlannerPath(type, this.plugin.settings.storageDir);
+      const file = this.app.vault.getAbstractFileByPath(path);
+      const card = parent.createEl("details", { cls: "lp-cycle-card lp-cycle-doc lp-cycle-mission-doc" });
+      if (type === "Mission") {
+        card.open = true;
+      }
+      const summary = card.createEl("summary", { cls: "lp-cycle-card-head" });
+      summary.createSpan({ cls: "lp-cycle-card-title", text: label });
+      const edit = summary.createEl("a", { cls: "lp-cycle-link", text: "編集" });
+      edit.onclick = (event) => {
+        event.preventDefault();
+        const templateId = BUILTIN_TEMPLATE_BY_VIEW.get(viewType);
+        void this.plugin.navigateToTarget(
+          templateId ? { type: "template", templateId } : { type: "view", viewType },
+          this.leaf
+        );
+      };
+      const content =
+        file instanceof TFile
+          ? (await this.app.vault.cachedRead(file)).replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*#\s+.*\n/, "").trim()
+          : "";
+      if (!content || /^-\s*$/.test(content)) {
+        card.createDiv({
+          cls: "lp-cycle-empty",
+          text: file ? "まだ書かれていません。「編集」から書けます。" : `${path} がありません。設定の保存先を確かめてください。`,
+        });
+        continue;
+      }
+      const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
+      await MarkdownRenderer.render(this.app, content, body, path, this);
     }
   }
 

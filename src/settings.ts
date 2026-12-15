@@ -42,6 +42,8 @@ export interface LifePlannerSettings {
   storageDir: string;
   cycleDir: string;
   cycleNavAdded: boolean;
+  navV2: boolean;
+  navLayoutBackup?: NavLayout;
   kanbanColumns: string[];
   actionPlanMinLevel: string;
   defaultTags: string[];
@@ -78,6 +80,7 @@ export const DEFAULT_SETTINGS: LifePlannerSettings = {
   storageDir: "LifePlanner",
   cycleDir: "50_Projects/LifePlanner/サイクル",
   cycleNavAdded: false,
+  navV2: false,
   kanbanColumns: ["Backlog", "Todo", "Doing", "Done"],
   actionPlanMinLevel: "月間",
   defaultTags: ["lifeplanner"],
