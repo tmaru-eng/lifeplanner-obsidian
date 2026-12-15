@@ -1,7 +1,8 @@
 import { WeeklyShared } from "../models/weekly_shared";
 import { prependTagFrontmatter } from "./markdown_tags";
 
-const ROUTINE_DAYS = ["月", "火", "水", "木", "金", "土"];
+// 日曜も記録する（以前は月〜土だけ書いていて、画面の日曜のチェックが保存されなかった）
+const ROUTINE_DAYS = ["月", "火", "水", "木", "金", "土", "日"];
 
 export function serializeWeeklyShared(shared: WeeklyShared, defaultTags: string[] = []): string {
   const lines: string[] = [];

@@ -1,4 +1,5 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
+import { createGoalFromInbox } from "../services/inbox_to_goal";
 import { GoalLevel } from "../models/goal";
 import { InboxDestination, InboxItem } from "../models/inbox_item";
 import { GoalsService } from "../services/goals_service";
@@ -117,7 +118,8 @@ export class InboxView extends ItemView {
   }
 
   private async handleGoalTriage(item: InboxItem, level: GoalLevel): Promise<void> {
-    await this.inboxTriage.toGoal(item, level);
+    // 目標タブの目標として作る（旧 Goals.md には足さない）
+    await createGoalFromInbox(this.plugin.app, this.plugin.settings.cycleDir, item.content, level);
     await this.inboxService.deleteItem(item.id);
     this.setStatus("目標へ追加しました");
     await this.renderItems();

@@ -32,7 +32,13 @@ import {
   serializeFoundation,
 } from "../services/foundation_doc";
 import { renderNavigation } from "./navigation";
-import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
+import { LifePlannerType, resolveLifePlannerPath, resolveWeeklyPlanPath } from "../storage/path_resolver";
+import { InboxLine, addInboxLine, readInbox, removeInboxLine } from "../services/inbox_doc";
+import { appendCandidate } from "../services/goal_doc";
+import { HABIT_DAYS, Habit, HabitDay, ensureHabitTable, habitDayOf, readHabits, setHabitCheck } from "../services/habit_doc";
+import { parseWeeklyShared } from "../services/weekly_shared_io";
+import { serializeWeeklyPlan } from "../services/weekly_plan_io";
+import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
 import { EXERCISES, filledCount, readExerciseSections } from "../services/exercise_doc";
 import { parseReviewDoc, partTone } from "../services/review_doc";
 import { ExerciseModal } from "./exercise_modal";
@@ -364,6 +370,10 @@ export class CycleView extends ItemView {
       }
     });
 
+    // 今日のタスクの次に、習慣と Inbox（ダッシュボードの役目）
+    await this.renderHabitsToday(parent, this.date);
+    await this.renderInbox(parent, dateKey, subGoals);
+
     if (daily.file) {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
       open.onclick = () => void this.openFile(daily.file as TFile);
@@ -516,6 +526,362 @@ export class CycleView extends ItemView {
     });
   }
 
+  // ---------- Inbox（思いつきを入れて、目標・小目標・今日へ振り分ける） ----------
+
+  private inboxPath(): string {
+    return resolveLifePlannerPath("Inbox", this.plugin.settings.storageDir);
+  }
+
+  private async readInboxFile(): Promise<string> {
+    const file = this.app.vault.getAbstractFileByPath(this.inboxPath());
+    return file instanceof TFile ? this.app.vault.read(file) : "";
+  }
+
+  private async editInbox(fn: (content: string) => string | null): Promise<boolean> {
+    const path = this.inboxPath();
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      const next = fn("");
+      if (next === null) return false;
+      await this.app.vault.create(path, next);
+      return true;
+    }
+    let ok = true;
+    await this.app.vault.process(file, (content) => {
+      const next = fn(content);
+      if (next === null) {
+        ok = false;
+        return content;
+      }
+      return next;
+    });
+    return ok;
+  }
+
+  /** 振り分けた記録を残す（<サイクル>/_system/Inbox の振り分け.md に追記） */
+  private async logInbox(text: string, where: string): Promise<void> {
+    const path = normalizePath(`${this.plugin.settings.cycleDir}/_system/Inbox の振り分け.md`);
+    const line = `- ${toDateKey(new Date())} ${text.replace(/\r?\n/g, " ")} → ${where}`;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) {
+      await this.app.vault.process(file, (c) => `${c.replace(/\s*$/, "")}\n${line}\n`);
+      return;
+    }
+    const dir = path.split("/").slice(0, -1).join("/");
+    if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    await this.app.vault.create(path, `# Inbox の振り分け\n\n${line}\n`);
+  }
+
+  private inboxOpen = false;
+
+  private async renderInbox(parent: HTMLElement, _dateKey: string, subGoals: GoalRecord[]): Promise<void> {
+    const items = readInbox(await this.readInboxFile());
+    const card = parent.createDiv({ cls: "lp-cycle-card lp-inbox-card" });
+    const head = card.createDiv({ cls: "lp-cycle-card-head" });
+    head.createSpan({ cls: "lp-cycle-card-title", text: "Inbox" });
+    head.createSpan({ cls: "lp-cycle-count", text: `${items.length}件` });
+    const row = card.createDiv({ cls: "lp-cycle-add-row" });
+    const input = row.createEl("input", { type: "text", attr: { placeholder: "思いついたことを1行で（あとで振り分け）" } });
+    const add = row.createEl("button", { text: "入れる" });
+    const submit = async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      await this.editInbox((c) => addInboxLine(c, text));
+      input.value = "";
+      new Notice("Inbox に入れました");
+      await this.afterWrite();
+    };
+    add.onclick = () => void submit();
+    input.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) void submit();
+    };
+    if (items.length === 0) return;
+    card.createDiv({ cls: "lp-cycle-muted", text: "タップして振り分け（週の1on1で Claude も手伝います）" });
+    const list = card.createDiv({ cls: "lp-inbox-list" });
+    const LIMIT = 3;
+    const shown = this.inboxOpen ? items : items.slice(0, LIMIT);
+    shown.forEach((item) => {
+      const b = list.createEl("button", { cls: "lp-inbox-item" });
+      b.createSpan({ cls: "lp-inbox-text", text: item.text });
+      const more = b.createSpan({ cls: "lp-inbox-more" });
+      setIcon(more, "chevron-right");
+      b.onclick = (event) => this.triageMenu(event, item, subGoals);
+    });
+    if (items.length > LIMIT) {
+      const toggle = card.createEl("button", {
+        cls: "lp-inbox-toggle",
+        text: this.inboxOpen ? "たたむ" : `ほか ${items.length - LIMIT} 件を見る`,
+      });
+      toggle.onclick = () => {
+        this.inboxOpen = !this.inboxOpen;
+        void this.render();
+      };
+    }
+  }
+
+  private triageMenu(event: MouseEvent, item: InboxLine, subGoals: GoalRecord[]): void {
+    // 振り分け先に書けてから Inbox の行を消す（途中で失敗しても消えない）。記録も残す
+    const run = async (label: string, where: string, write: () => Promise<void>) => {
+      try {
+        await write();
+        // 記録を残してから Inbox の行を消す（記録に失敗したら消さない）
+        await this.logInbox(item.text, where);
+        const removed = await this.editInbox((c) => removeInboxLine(c, item.raw));
+        if (!removed) new Notice("Inbox の行がほかで変わっていたので、Inbox からは消していません");
+        new Notice(`「${item.text}」を${label}`);
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+      }
+      await this.afterWrite();
+    };
+    const today = toDateKey(new Date());
+    const menu = new Menu();
+    menu.addItem((m) =>
+      m.setTitle("今日やる").setIcon("check-square").onClick(() =>
+        void run("今日のタスクにしました", `日次 ${today}`, () => this.service.addTask(today, item.text))
+      )
+    );
+    if (subGoals.length > 0) {
+      menu.addItem((m) =>
+        m
+          .setTitle("今週の小目標のタスク案へ")
+          .setIcon("list-plus")
+          .onClick(() =>
+            this.pickGoal(subGoals, "どの小目標のタスク案にする？", (goal) =>
+              void run(`「${goal.name}」のタスク案にしました`, `タスク案 [[${goal.name}]]`, () =>
+                this.service.processGoal(goal.file, (c) => appendCandidate(c, item.text))
+              )
+            )
+          )
+      );
+    }
+    const keepOriginal = async (file: TFile) => {
+      // 名前は記号を外して作るので、元の文をメモに残す
+      if (file.basename !== item.text) {
+        await this.service.processGoal(file, (c) => `${c.replace(/\s*$/, "")}\n\n元のメモ（Inbox）：${item.text}\n`);
+      }
+    };
+    menu.addItem((m) =>
+      m
+        .setTitle("今週の小目標にする")
+        .setIcon("flag")
+        .onClick(() => {
+          const parents = this.service.listGoals().filter((g) => g.kind !== "小目標" && g.status === "進行中");
+          this.pickGoal(parents, "親の目標を選ぶ", (goal) =>
+            void run(`「${goal.name}」の小目標にしました`, `小目標（親 [[${goal.name}]]）`, async () => {
+              const created = await this.service.createGoal({
+                name: item.text,
+                kind: "小目標",
+                parent: goal.name,
+                week: isoWeek(new Date()),
+                priority: null,
+                origin: `inbox-${Date.now()}`,
+              });
+              await keepOriginal(created);
+              this.focusGoal = created.basename;
+            })
+          );
+        })
+    );
+    menu.addItem((m) =>
+      m
+        .setTitle("目標にする（親と種類はあとで）")
+        .setIcon("target")
+        .onClick(() =>
+          void run("目標にしました（目標タブで親と種類を直せます）", "目標", async () => {
+            const created = await this.service.createGoal({
+              name: item.text,
+              kind: "月間目標",
+              parent: "",
+              week: "",
+              priority: null,
+              origin: `inbox-${Date.now()}`,
+            });
+            await keepOriginal(created);
+          })
+        )
+    );
+    menu.addItem((m) =>
+      m.setTitle("約束にする").setIcon("handshake").onClick(() => void run("約束にしました", "約束", () => this.addPromise(item.text)))
+    );
+    menu.addSeparator();
+    menu.addItem((m) =>
+      m
+        .setTitle("見送る")
+        .setIcon("archive")
+        .onClick(() => void run("見送りました（_system/Inbox の振り分け.md に残っています）", "見送り", async () => {}))
+    );
+    menu.showAtMouseEvent(event);
+  }
+
+  private pickGoal(goals: GoalRecord[], placeholder: string, onPick: (goal: GoalRecord) => void): void {
+    class Pick extends FuzzySuggestModal<GoalRecord> {
+      getItems() {
+        return goals;
+      }
+      getItemText(g: GoalRecord) {
+        return `${g.name}（${g.kind || "種類なし"}）`;
+      }
+      onChooseItem(g: GoalRecord) {
+        onPick(g);
+      }
+    }
+    const modal = new Pick(this.app);
+    modal.setPlaceholder(placeholder);
+    modal.open();
+  }
+
+  /** 約束（Promise.md の表：処理｜誰と｜何を？）に1行足す。 */
+  private async addPromise(text: string): Promise<void> {
+    const path = resolveLifePlannerPath("Promise", this.plugin.settings.storageDir);
+    const row = `|  |  | ${text.replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>")} |`;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      await this.app.vault.create(path, `---\ntags:\n  - lifeplanner\n---\n\n# 約束\n\n| 処理 | 誰と | 何を？ |\n| --- | --- | --- |\n${row}\n`);
+      return;
+    }
+    await this.app.vault.process(file, (content) => {
+      const lines = content.split("\n");
+      // 約束の表（見出し行に「誰と」がある表）の最後の行
+      const header = lines.findIndex(
+        (l, i) =>
+          l.trim().startsWith("|") &&
+          !(lines[i - 1] ?? "").trim().startsWith("|") &&
+          l.includes("誰と") &&
+          l.includes("何を") &&
+          /^\|\s*:?-{3,}/.test((lines[i + 1] ?? "").trim())
+      );
+      if (header < 0) return `${content.replace(/\s*$/, "")}\n\n| 処理 | 誰と | 何を？ |\n| --- | --- | --- |\n${row}\n`;
+      let last = header + 1;
+      while (last + 1 < lines.length && lines[last + 1].trim().startsWith("|")) last += 1;
+      // 空の行（|  |  |  |）があれば置き換える
+      if (/^\|\s*\|\s*\|\s*\|$/.test(lines[last].trim())) lines[last] = row;
+      else lines.splice(last + 1, 0, row);
+      return lines.join("\n");
+    });
+  }
+
+  // ---------- 習慣（ルーティン行動。週の md の表、以前の週間計画と同じ） ----------
+
+  private async habitState(monday: Date): Promise<{ file: TFile | null; habits: Habit[]; path: string }> {
+    const path = resolveWeeklyPlanPath(monday, this.plugin.settings.storageDir);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) {
+      const habits = readHabits(await this.app.vault.cachedRead(file));
+      if (habits.length > 0) return { file, habits, path };
+    }
+    // 週の md がまだ無い：共通の習慣（Weekly Shared）を出す
+    const shared = this.app.vault.getAbstractFileByPath(
+      resolveLifePlannerPath("Weekly Shared", this.plugin.settings.storageDir)
+    );
+    const titles = shared instanceof TFile ? parseWeeklyShared(await this.app.vault.cachedRead(shared)).routineActions : [];
+    return { file: file instanceof TFile ? file : null, habits: titles.map((title) => ({ title, checks: {} })), path };
+  }
+
+  /** 1マスだけ書く。週の md が無ければ、以前の週間計画と同じ形で作ってから書く。 */
+  private async setHabit(monday: Date, habits: Habit[], title: string, day: HabitDay, done: boolean): Promise<void> {
+    const state = await this.habitState(monday);
+    let file = state.file;
+    if (!file) {
+      const shared = this.app.vault.getAbstractFileByPath(
+        resolveLifePlannerPath("Weekly Shared", this.plugin.settings.storageDir)
+      );
+      const sharedDoc = shared instanceof TFile ? parseWeeklyShared(await this.app.vault.cachedRead(shared)) : null;
+      const content = serializeWeeklyPlan(
+        {
+          id: "weekly",
+          weekStart: "",
+          weekEnd: "",
+          weeklyGoals: [],
+          weekLabel: formatWeekLabel(monday, "monday"),
+          monthTheme: sharedDoc?.monthThemes[getMonthKey(monday)] ?? "",
+          routineActions: habits.map((h) => ({ title: h.title, checks: {} })),
+          roles: (sharedDoc?.roles ?? []).map((role) => ({ role, goals: [] })),
+          actionPlans: [],
+          reflectionGood: [],
+          reflectionIssues: [],
+          dailyMemos: { 月: [], 火: [], 水: [], 木: [], 金: [], 土: [], 日: [] },
+          slots: HABIT_DAYS.map((d) => ({ day: d, entries: [] })),
+        },
+        this.plugin.settings.defaultTags
+      );
+      const dir = state.path.split("/").slice(0, -1).join("/");
+      if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+      file = await this.app.vault.create(state.path, content);
+    }
+    let ok = true;
+    await this.app.vault.process(file, (content) => {
+      // 画面に出ている習慣が表に無ければ、先に行を足しておく（共通の習慣から出したもの）
+      let base = ensureHabitTable(content, habits.map((h) => h.title));
+      for (const h of habits) {
+        if (h.title !== title && !readHabits(base).some((x) => x.title === h.title)) {
+          base = setHabitCheck(base, h.title, day, false) ?? base;
+        }
+      }
+      const next = setHabitCheck(base, title, day, done);
+      if (next === null) {
+        ok = false;
+        return content;
+      }
+      return next;
+    });
+    if (!ok) new Notice(`「${title}」が週の md に見つかりませんでした。週間計画で確かめてください`);
+    await this.afterWrite();
+  }
+
+  private async renderHabitsToday(parent: HTMLElement, date: Date): Promise<void> {
+    const monday = mondayOfIsoWeek(isoWeek(date)) ?? date;
+    const { habits } = await this.habitState(monday);
+    if (habits.length === 0) return;
+    const day = habitDayOf(date);
+    const card = parent.createDiv({ cls: "lp-cycle-card lp-habit-card" });
+    const head = card.createDiv({ cls: "lp-cycle-card-head" });
+    head.createSpan({ cls: "lp-cycle-card-title", text: "習慣" });
+    head.createSpan({ cls: "lp-cycle-count", text: `${habits.filter((h) => h.checks[day]).length}/${habits.length}` });
+    const grid = card.createDiv({ cls: "lp-habit-grid" });
+    habits.forEach((h) => {
+      const done = Boolean(h.checks[day]);
+      const b = grid.createEl("button", { cls: `lp-habit${done ? " is-done" : ""}` });
+      const mark = b.createSpan({ cls: "lp-habit-mark" });
+      setIcon(mark, done ? "check-circle-2" : "circle");
+      b.createSpan({ cls: "lp-habit-title", text: h.title });
+      b.onclick = () => void this.setHabit(monday, habits, h.title, day, !done);
+    });
+  }
+
+  private async renderHabitsWeek(parent: HTMLElement, monday: Date): Promise<void> {
+    const { habits, path } = await this.habitState(monday);
+    if (habits.length === 0) return;
+    const card = parent.createDiv({ cls: "lp-cycle-card lp-habit-card" });
+    const head = card.createDiv({ cls: "lp-cycle-card-head" });
+    head.createSpan({ cls: "lp-cycle-card-title", text: "習慣" });
+    const total = habits.length * 7;
+    const done = habits.reduce((n, h) => n + HABIT_DAYS.filter((d) => h.checks[d]).length, 0);
+    head.createSpan({ cls: "lp-cycle-count", text: `${done}/${total}` });
+    const edit = head.createEl("a", { cls: "lp-cycle-link", text: "習慣を編集" });
+    edit.onclick = () => void this.plugin.openView("lifeplanner-weekly-plan", this.leaf);
+    const table = card.createDiv({ cls: "lp-habit-table" });
+    const hr = table.createDiv({ cls: "lp-habit-row is-head" });
+    hr.createDiv({ cls: "lp-habit-name" });
+    HABIT_DAYS.forEach((d) => hr.createDiv({ cls: "lp-habit-cell", text: d }));
+    const today = toDateKey(new Date());
+    habits.forEach((h) => {
+      const row = table.createDiv({ cls: "lp-habit-row" });
+      row.createDiv({ cls: "lp-habit-name", text: h.title });
+      HABIT_DAYS.forEach((d, i) => {
+        const on = Boolean(h.checks[d]);
+        const isToday = toDateKey(addDays(monday, i)) === today;
+        const cell = row.createEl("button", {
+          cls: `lp-habit-cell${on ? " is-done" : ""}${isToday ? " is-today" : ""}`,
+          attr: { "aria-label": `${h.title} ${d}` },
+        });
+        if (on) setIcon(cell, "check");
+        cell.onclick = () => void this.setHabit(monday, habits, h.title, d, !on);
+      });
+    });
+    void path;
+  }
+
   // ---------- 今週 ----------
 
   private async renderWeek(parent: HTMLElement): Promise<void> {
@@ -549,6 +915,7 @@ export class CycleView extends ItemView {
       text.createDiv({ cls: "lp-cycle-badge is-care", text: `メンケアの日 ${care} 日` });
     }
     this.renderWeekStripFor(parent, dailies);
+    await this.renderHabitsWeek(parent, monday);
     await this.renderLastTry(parent, monday);
 
     const grid = parent.createDiv({ cls: "lp-cycle-grid" });

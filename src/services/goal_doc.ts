@@ -94,3 +94,42 @@ export function replaceGoalSectionAt(content: string, index: number, title: stri
 export function renameHeading(content: string, name: string): string {
   return content.replace(/^(---\n[\s\S]*?\n---\n\s*)?#\s+[^\n]*/, (_m, fm: string | undefined) => `${fm ?? ""}# ${name}`);
 }
+
+const CANDIDATE_HEADING = "1〜2日で終わる単位のタスク";
+
+/** 小目標の「1〜2日で終わる単位のタスク」に1行足す（節が無ければ末尾に作る）。ほかの行は触らない。 */
+export function appendCandidate(content: string, text: string): string {
+  const line = `- ${text.replace(/\r?\n/g, " ").trim()}`;
+  const lines = content.split("\n");
+  let fence = false;
+  let start = -1;
+  let end = lines.length;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s*(```|~~~)/.test(lines[i])) fence = !fence;
+    if (fence) continue;
+    if (start < 0 && /^##\s+(.+?)\s*$/.exec(lines[i])?.[1] === CANDIDATE_HEADING) {
+      start = i;
+    } else if (start >= 0 && /^#{1,2}\s/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  if (start < 0) {
+    const base = content.replace(/\s*$/, "");
+    return `${base}\n\n## ${CANDIDATE_HEADING}\n\n${line}\n`;
+  }
+  let at = start + 1;
+  for (let i = end - 1; i > start; i -= 1) {
+    if (lines[i].trim()) {
+      at = i + 1;
+      break;
+    }
+  }
+  // 空の「- 」だけの行は置き換える
+  if (/^-\s*$/.test(lines[at - 1] ?? "")) {
+    lines[at - 1] = line;
+  } else {
+    lines.splice(at, 0, line);
+  }
+  return lines.join("\n");
+}
