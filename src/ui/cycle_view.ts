@@ -37,6 +37,7 @@ import { InboxLine, addInboxLine, readInbox, removeInboxLine } from "../services
 import { appendCandidate } from "../services/goal_doc";
 import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
 import { setMonthTheme } from "../services/shared_doc";
+import { PromiseRow, addPromiseRow, readPromises, setPromiseDone } from "../services/promise_doc";
 import { parseWeeklyShared, serializeWeeklyShared } from "../services/weekly_shared_io";
 import { serializeWeeklyPlan } from "../services/weekly_plan_io";
 import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
@@ -372,7 +373,8 @@ export class CycleView extends ItemView {
       }
     });
 
-    // 今日のタスクの次に、習慣と Inbox（ダッシュボードの役目）
+    // 今日のタスクの次に、約束（TODO に近い）・習慣・Inbox（ダッシュボードの役目）
+    await this.renderPromises(parent);
     await this.renderHabitsToday(parent, this.date);
     await this.renderInbox(parent, dateKey, subGoals);
     await this.renderMonthCalendar(parent);
@@ -734,35 +736,87 @@ export class CycleView extends ItemView {
     modal.open();
   }
 
-  /** 約束（Promise.md の表：処理｜誰と｜何を？）に1行足す。 */
-  private async addPromise(text: string): Promise<void> {
-    const path = resolveLifePlannerPath("Promise", this.plugin.settings.storageDir);
-    const row = `|  |  | ${text.replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>")} |`;
+  private promisePath(): string {
+    return resolveLifePlannerPath("Promise", this.plugin.settings.storageDir);
+  }
+
+  private async editPromises(fn: (content: string) => string | null): Promise<boolean> {
+    const path = this.promisePath();
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) {
-      await this.app.vault.create(path, `---\ntags:\n  - lifeplanner\n---\n\n# 約束\n\n| 処理 | 誰と | 何を？ |\n| --- | --- | --- |\n${row}\n`);
-      return;
+      const next = fn("");
+      if (next === null) return false;
+      await this.app.vault.create(path, next);
+      return true;
     }
-    await this.app.vault.process(file, (content) => {
-      const lines = content.split("\n");
-      // 約束の表（見出し行に「誰と」がある表）の最後の行
-      const header = lines.findIndex(
-        (l, i) =>
-          l.trim().startsWith("|") &&
-          !(lines[i - 1] ?? "").trim().startsWith("|") &&
-          l.includes("誰と") &&
-          l.includes("何を") &&
-          /^\|\s*:?-{3,}/.test((lines[i + 1] ?? "").trim())
-      );
-      if (header < 0) return `${content.replace(/\s*$/, "")}\n\n| 処理 | 誰と | 何を？ |\n| --- | --- | --- |\n${row}\n`;
-      let last = header + 1;
-      while (last + 1 < lines.length && lines[last + 1].trim().startsWith("|")) last += 1;
-      // 空の行（|  |  |  |）があれば置き換える
-      if (/^\|\s*\|\s*\|\s*\|$/.test(lines[last].trim())) lines[last] = row;
-      else lines.splice(last + 1, 0, row);
-      return lines.join("\n");
+    let ok = true;
+    await this.app.vault.process(file, (c) => {
+      const next = fn(c);
+      if (next === null) {
+        ok = false;
+        return c;
+      }
+      return next;
     });
+    return ok;
   }
+
+  /** 約束（Promise.md の表：処理｜誰と｜何を？）に1行足す。 */
+  private async addPromise(text: string, who = ""): Promise<void> {
+    await this.editPromises((c) => addPromiseRow(c, who, text));
+  }
+
+  /** 今日タブ：まだ済んでいない約束。TODO のようにチェックで済みにする。 */
+  private async renderPromises(parent: HTMLElement): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(this.promisePath());
+    const rows = file instanceof TFile ? readPromises(await this.app.vault.cachedRead(file)) : [];
+    const open = rows.filter((r) => !r.done);
+    const card = parent.createEl("details", { cls: "lp-cycle-card lp-promise-card" });
+    card.open = this.promiseOpen || open.length > 0;
+    card.addEventListener("toggle", () => {
+      this.promiseOpen = card.open;
+    });
+    const head = card.createEl("summary", { cls: "lp-cycle-card-head lp-promise-head" });
+    head.createSpan({ cls: "lp-cycle-card-title", text: "約束" });
+    head.createSpan({ cls: "lp-cycle-count", text: open.length ? `あと ${open.length} 件` : "なし" });
+    const all = head.createEl("a", { cls: "lp-cycle-link", text: "すべて" });
+    all.onclick = (event) => {
+      event.preventDefault();
+      void this.plugin.navigateToTarget({ type: "template", templateId: "promise" }, this.leaf);
+    };
+    const list = card.createDiv({ cls: "lp-promise-list" });
+    const toggle = async (row: PromiseRow, done: boolean) => {
+      const ok = await this.editPromises((c) => setPromiseDone(c, row.raw, done));
+      if (!ok) new Notice("約束の行がほかで変わっていました。もう一度開き直してください");
+      await this.afterWrite();
+    };
+    open.forEach((row) => {
+      const b = list.createEl("button", { cls: "lp-promise" });
+      const mark = b.createSpan({ cls: "lp-habit-mark" });
+      setIcon(mark, "circle");
+      const text = b.createSpan({ cls: "lp-promise-text" });
+      if (row.who) text.createSpan({ cls: "lp-promise-who", text: row.who });
+      text.createSpan({ text: row.what || "（内容なし）" });
+      b.onclick = () => void toggle(row, true);
+    });
+    const add = card.createDiv({ cls: "lp-promise-add" });
+    const who = add.createEl("input", { type: "text", attr: { placeholder: "誰と" } });
+    const what = add.createEl("input", { type: "text", attr: { placeholder: "何を約束した？" } });
+    const btn = add.createEl("button", { text: "追加" });
+    const submit = async () => {
+      if (!what.value.trim()) return;
+      await this.addPromise(what.value, who.value);
+      this.promiseOpen = true;
+      new Notice("約束を足しました");
+      await this.afterWrite();
+    };
+    btn.onclick = () => void submit();
+    what.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) void submit();
+    };
+  }
+
+  private promiseOpen = false;
 
   // ---------- 習慣（ルーティン行動。週の md の表、以前の週間計画と同じ） ----------
 
@@ -2129,7 +2183,6 @@ export class CycleView extends ItemView {
       chip.onclick = () => void this.plugin.navigateToTarget(target, this.leaf);
     };
     open("心に残った言葉", { type: "exercise", section: "心に残った言葉・座右の銘" });
-    open("約束", { type: "view", viewType: "lifeplanner-promise" });
     (this.plugin.settings.customTemplates ?? []).forEach((t) => open(t.label, { type: "template", templateId: t.id }));
     const add = records.createEl("button", { cls: "lp-ex-chip is-record is-add", text: "＋ シートを作る" });
     add.onclick = () => {

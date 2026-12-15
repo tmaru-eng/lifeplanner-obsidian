@@ -175,7 +175,8 @@ export function getNavTargetLabel(
 }
 
 /**
- * 既定のナビ：今日・今週・振り返り・目標 ＋「…」に記録（約束・心に残った言葉）。
+ * 既定のナビ：今日・今週・振り返り・目標 の4つだけ（「…」は出ない）。
+ * 約束は今日タブ（TODO のように）、心に残った言葉は目標タブの「演習・記録」から開く。
  * 以前の画面（ダッシュボード・Inbox・週間計画・アクションプラン・イシュー・旧目標一覧・土台の編集・旧演習）は
  * 2026-12-16 に今日・今週・目標へまとめたので出さない（画面自体は残っていて、md も消していない）。
  */
@@ -184,13 +185,6 @@ export function buildDefaultNavLayout(): NavLayout {
     {
       label: CYCLE_NAV_GROUP.label,
       children: CYCLE_NAV_GROUP.items.map((item) => ({ label: item.label, target: { type: "view", viewType: item.viewType } })),
-    },
-    {
-      label: "記録",
-      children: [
-        { label: "約束", target: { type: "template", templateId: "promise" } },
-        { label: "心に残った言葉", target: { type: "exercise", section: "心に残った言葉・座右の銘" } },
-      ],
     },
   ];
 }
