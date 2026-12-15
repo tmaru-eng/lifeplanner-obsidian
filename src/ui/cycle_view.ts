@@ -113,9 +113,19 @@ export class CycleView extends ItemView {
     container.empty();
     const view = container.createEl("div", { cls: "lifeplanner-view lifeplanner-cycle" });
     enableTapToBlur(view);
-    renderNavigation(view, MODE_VIEW[this.mode], (viewType) => {
-      void this.plugin.openView(viewType, this.leaf);
-    });
+    renderNavigation(
+      view,
+      MODE_VIEW[this.mode],
+      (target) => {
+        void this.plugin.navigateToTarget(target, this.leaf);
+      },
+      this.plugin.settings.hiddenTabs,
+      this.plugin.settings.navLayout,
+      {
+        templateLabels: this.plugin.getTemplateLabelMap(),
+        enabledTemplates: this.plugin.settings.enabledTemplates,
+      }
+    );
     this.bodyEl = view.createEl("div", { cls: "lp-cycle-body" });
     const onChange = (file: TAbstractFile) => {
       if (this.service.isCyclePath(file.path) && Date.now() > this.selfWriteUntil) {
@@ -1333,7 +1343,7 @@ export class CycleView extends ItemView {
     } else {
       parent.prepend(strip);
     }
-    const sections: Array<[LifePlannerType, string]> = [
+    const sections: Array<[FoundationKind, string]> = [
       ["Mission", "ミッション"],
       ["Values", "価値観"],
       ["Have Do Be", "Have / Do / Be"],
