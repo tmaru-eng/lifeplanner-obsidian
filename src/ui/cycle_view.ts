@@ -21,6 +21,13 @@ import {
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import { enableTapToBlur } from "./interaction";
+import {
+  FOUNDATION_COLUMNS,
+  FoundationKind,
+  hasUnparsedContent,
+  parseFoundation,
+  serializeFoundation,
+} from "../services/foundation_doc";
 import { renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
 import {
@@ -53,6 +60,9 @@ export class CycleView extends ItemView {
   private plugin: LifePlannerPlugin;
   private mode: CycleMode;
   private missionOpen = new Set<string>();
+  /** 画面で編集中の土台（ミッション・価値観・Have/Do/Be）。 */
+  private editingDoc: FoundationKind | null = null;
+  private flushFoundation: (() => Promise<void>) | null = null;
   private service: CycleService;
   private bodyEl: HTMLElement | null = null;
   private date = new Date();
@@ -851,16 +861,15 @@ export class CycleView extends ItemView {
     for (const [type, label] of sections) {
       const path = resolveLifePlannerPath(type, this.plugin.settings.storageDir);
       const file = this.app.vault.getAbstractFileByPath(path);
-      const content =
-        file instanceof TFile
-          ? (await this.app.vault.cachedRead(file))
-              .replace(/^---\n[\s\S]*?\n---\n/, "")
-              .replace(/^\s*#\s+.*\n/, "")
-              .trim()
-          : "";
+      const raw = file instanceof TFile ? await this.app.vault.cachedRead(file) : "";
+      const content = raw
+        .replace(/^---\n[\s\S]*?\n---\n/, "")
+        .replace(/^\s*#\s+.*\n/, "")
+        .trim();
+      const editing = this.editingDoc === type;
       const empty = !content || /^-\s*$/.test(content);
       const card = strip.createEl("details", { cls: `lp-cycle-mission-doc is-${type === "Mission" ? "main" : "sub"}` });
-      if (this.missionOpen.has(type)) {
+      if (this.missionOpen.has(type) || editing) {
         card.open = true;
       }
       card.addEventListener("toggle", () => {
@@ -873,11 +882,26 @@ export class CycleView extends ItemView {
       const summary = card.createEl("summary");
       const titleRow = summary.createDiv({ cls: "lp-cycle-mission-row" });
       titleRow.createSpan({ cls: "lp-cycle-mission-label", text: label });
-      const edit = titleRow.createEl("a", { cls: "lp-cycle-link", text: "編集" });
+      const edit = titleRow.createEl("a", { cls: "lp-cycle-link", text: editing ? "完了" : "編集" });
       edit.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        void this.editDoc(path, label);
+        if (editing) {
+          const flush = this.flushFoundation;
+          this.editingDoc = null;
+          this.flushFoundation = null;
+          void (flush ? flush() : Promise.resolve()).then(() => this.render());
+          return;
+        }
+        if (hasUnparsedContent(raw, type)) {
+          // 画面の編集では消えてしまう書き込みがあるときは md をそのまま開く
+          new Notice("箇条書き・表以外の書き込みがあるので、md を開きます");
+          void this.editDoc(path, label);
+          return;
+        }
+        this.editingDoc = type;
+        this.missionOpen.add(type);
+        void this.render();
       };
       // 3つとも、閉じていても1行目は見える（そろえる）
       const firstLine = content
@@ -888,11 +912,111 @@ export class CycleView extends ItemView {
         cls: "lp-cycle-mission-first",
         text: empty || !firstLine ? "まだ書かれていません。「編集」から書けます。" : firstLine,
       });
+      if (editing) {
+        this.renderFoundationEditor(card, type, path, label, raw);
+        continue;
+      }
       if (empty) {
         continue;
       }
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
       await MarkdownRenderer.render(this.app, content, body, path, this);
+    }
+  }
+
+  /** 土台を行ごとに編集する。打つたびに少し待って md へ書き戻す（書き込んだときに初めてファイルを作る）。 */
+  private renderFoundationEditor(card: HTMLElement, type: FoundationKind, path: string, label: string, raw: string): void {
+    const columns = FOUNDATION_COLUMNS[type];
+    const rows = parseFoundation(raw, type);
+    const box = card.createDiv({ cls: `lp-cycle-fd is-cols-${columns.length}` });
+    const list = box.createDiv({ cls: "lp-cycle-fd-list" });
+
+    const save = async () => {
+      let file = this.app.vault.getAbstractFileByPath(path);
+      const filled = rows.some((row) => row.some((cell) => cell.trim().length > 0));
+      if (!(file instanceof TFile) && !filled) {
+        return;
+      }
+      this.selfWriteUntil = Date.now() + 1500;
+      if (!(file instanceof TFile)) {
+        const dir = path.split("/").slice(0, -1).join("/");
+        if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
+          await this.app.vault.createFolder(dir);
+        }
+        file = await this.app.vault.create(path, serializeFoundation("", type, rows));
+        return;
+      }
+      await this.app.vault.process(file as TFile, (current) => serializeFoundation(current, type, rows));
+    };
+    const saveSoon = debounce(() => void save(), 500, true);
+    this.flushFoundation = async () => {
+      saveSoon.cancel();
+      await save();
+    };
+
+    const autoGrow = (area: HTMLTextAreaElement) => {
+      area.style.height = "auto";
+      area.style.height = `${area.scrollHeight}px`;
+    };
+
+    const renderRow = (row: string[], focus = false) => {
+      const el = list.createDiv({ cls: "lp-cycle-fd-row" });
+      let first: HTMLElement | null = null;
+      columns.forEach((col, i) => {
+        if (col.type === "select") {
+          const select = el.createEl("select", { cls: "lp-cycle-fd-select", attr: { "aria-label": col.label } });
+          (col.options ?? []).forEach((opt) => select.createEl("option", { value: opt, text: opt || "—" }));
+          select.value = row[i] ?? "";
+          select.onchange = () => {
+            row[i] = select.value;
+            saveSoon();
+          };
+          first = first ?? select;
+          return;
+        }
+        const area = el.createEl("textarea", {
+          cls: `lp-cycle-fd-text${i === 0 && columns.length > 1 ? " is-key" : ""}`,
+          attr: { rows: "1", placeholder: col.placeholder ?? col.label, "aria-label": col.label },
+        });
+        area.value = row[i] ?? "";
+        window.requestAnimationFrame(() => autoGrow(area));
+        area.oninput = () => {
+          row[i] = area.value;
+          autoGrow(area);
+          saveSoon();
+        };
+        first = first ?? area;
+      });
+      const del = el.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-fd-del", attr: { "aria-label": "この行を消す" } });
+      setIcon(del, "x");
+      del.onclick = () => {
+        const index = rows.indexOf(row);
+        if (index >= 0) {
+          rows.splice(index, 1);
+        }
+        el.remove();
+        void save();
+      };
+      if (focus) {
+        window.setTimeout(() => (first as HTMLElement | null)?.focus(), 0);
+      }
+    };
+    rows.forEach((row) => renderRow(row));
+
+    const foot = box.createDiv({ cls: "lp-cycle-fd-foot" });
+    const add = foot.createEl("button", { text: "＋ 行を追加" });
+    add.onclick = () => {
+      const row = columns.map(() => "");
+      rows.push(row);
+      renderRow(row, true);
+    };
+    const open = foot.createEl("a", { cls: "lp-cycle-link", text: "md で開く" });
+    open.onclick = (event) => {
+      event.preventDefault();
+      void save().then(() => this.editDoc(path, label));
+    };
+    if (rows.length === 0) {
+      add.click();
     }
   }
 
