@@ -3831,3 +3831,16 @@ button.lp-promise {
 }
 .lp-promise-add { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 6px; margin-top: 8px; }
 .lp-promise-add input { min-width: 0; }
+
+/* ===== タブの横の「＋」（Inbox に入れる）・今日の Inbox 件数 ===== */
+.lifeplanner-nav .lifeplanner-nav-tab-primary.lp-nav-add { flex: none; min-width: 40px; padding: 0 8px; color: var(--interactive-accent); }
+/* 右端に寄せる（「…」があるときはその右） */
+.lifeplanner-nav .lp-nav-add { margin-left: auto; }
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-more ~ .lp-nav-add { margin-left: 0; }
+button.lp-inbox-count {
+  width: 100%; height: auto; min-height: 48px; justify-content: flex-start; gap: 10px; text-align: left;
+}
+button.lp-inbox-count .lp-inbox-more { margin-left: auto; }
+.lp-capture-input { width: 100%; }
+.lp-capture-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+.lifeplanner-settings-more > summary { cursor: pointer; font-weight: 600; margin: 16px 0 8px; }

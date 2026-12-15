@@ -154,21 +154,6 @@ export class LifePlannerSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("イシューのカラム")
-      .setDesc("カンマ区切りでカラム名を設定します。")
-      .addTextArea((input) => {
-        input.setValue(this.plugin.settings.kanbanColumns.join(", "));
-        input.onChange(async (value) => {
-          const columns = value
-            .split(",")
-            .map((item) => item.trim())
-            .filter((item) => item.length > 0);
-          this.plugin.settings.kanbanColumns = columns.length > 0 ? columns : ["Backlog"];
-          await this.plugin.saveSettings();
-        });
-      });
-
-    new Setting(containerEl)
       .setName("デフォルトタグ")
       .setDesc("LifePlannerで作成/更新するMarkdownに付与します（カンマ区切り）。")
       .addText((input) => {
@@ -185,20 +170,6 @@ export class LifePlannerSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl)
-      .setName("アクションプランの最小階層")
-      .setDesc("この階層以下の目標を候補に表示します。")
-      .addDropdown((dropdown) => {
-        ["人生", "長期", "中期", "年間", "四半期", "月間", "週間"].forEach((level) => {
-          dropdown.addOption(level, level);
-        });
-        dropdown.setValue(this.plugin.settings.actionPlanMinLevel);
-        dropdown.onChange(async (value) => {
-          this.plugin.settings.actionPlanMinLevel = value;
-          await this.plugin.saveSettings();
-        });
-      });
-
-    new Setting(containerEl)
       .setName("役割を使う")
       .setDesc("小目標に役割（週間共有の「役割と重点タスク」）を付け、今週タブで役割ごとに分けて出します。")
       .addToggle((toggle) => {
@@ -209,24 +180,14 @@ export class LifePlannerSettingTab extends PluginSettingTab {
         });
       });
 
-    containerEl.createEl("h3", { text: "ダッシュボード" });
-    new Setting(containerEl)
-      .setName("ミニカレンダー表示")
-      .setDesc("ダッシュボードに月間カレンダーを表示します。")
-      .addToggle((toggle) => {
-        toggle.setValue(this.plugin.settings.showDashboardCalendar);
-        toggle.onChange(async (value) => {
-          this.plugin.settings.showDashboardCalendar = value;
-          await this.plugin.saveSettings();
-        });
-      });
-
-    containerEl.createEl("h3", { text: "タブ/テンプレート設定" });
-    containerEl.createEl("p", {
+    // シート（自作の表）とタブの並びは、ふだん触らないのでたたんでおく。以前の画面をタブに戻すのもここ
+    const more = containerEl.createEl("details", { cls: "lifeplanner-settings-more" });
+    more.createEl("summary", { text: "シート（自作の表）とタブの並び" });
+    more.createEl("p", {
       cls: "lifeplanner-settings-hint",
-      text: "テンプレートの追加・編集はここで、タブの表示/並び替えは下のタブ構成で設定します。テンプレートはタブに割り当てると入力画面が開きます。",
+      text: "シートを作ると、目標タブの「演習・記録」に出ます。タブの並びでは、以前の画面（ダッシュボード・週間計画など）を戻すこともできます。",
     });
-    this.renderNavigationSettings(containerEl);
+    this.renderNavigationSettings(more);
   }
 
   private renderTemplateSettings(
