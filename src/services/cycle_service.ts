@@ -28,6 +28,8 @@ export type GoalRecord = {
   due: string;
   week: string;
   priority: number | null;
+  /** 役割（設定で使うときだけ） */
+  role: string;
 };
 
 export type DailyRecord = {
@@ -110,6 +112,7 @@ export class CycleService {
           due: fm.due ? String(fm.due) : "",
           week: fm.week ? String(fm.week) : "",
           priority: Number.isFinite(priority) && fm.priority !== null && fm.priority !== "" ? priority : null,
+          role: fm.role ? String(fm.role) : "",
         };
       })
       .sort(

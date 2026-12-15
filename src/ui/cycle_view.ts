@@ -31,12 +31,13 @@ import {
   parseFoundation,
   serializeFoundation,
 } from "../services/foundation_doc";
-import { renderNavigation } from "./navigation";
+import { NavTarget, renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath, resolveWeeklyPlanPath } from "../storage/path_resolver";
 import { InboxLine, addInboxLine, readInbox, removeInboxLine } from "../services/inbox_doc";
 import { appendCandidate } from "../services/goal_doc";
-import { HABIT_DAYS, Habit, HabitDay, ensureHabitTable, habitDayOf, readHabits, setHabitCheck } from "../services/habit_doc";
-import { parseWeeklyShared } from "../services/weekly_shared_io";
+import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
+import { setMonthTheme } from "../services/shared_doc";
+import { parseWeeklyShared, serializeWeeklyShared } from "../services/weekly_shared_io";
 import { serializeWeeklyPlan } from "../services/weekly_plan_io";
 import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
 import { EXERCISES, filledCount, readExerciseSections } from "../services/exercise_doc";
@@ -190,7 +191,8 @@ export class CycleView extends ItemView {
       this.renderConflicts(fragment);
       body.empty();
       body.appendChild(fragment);
-      this.contentEl.scrollTop = scroll;
+      this.contentEl.scrollTop = this.scrollToTop ? 0 : scroll;
+      this.scrollToTop = false;
       if (this.refocusAdd) {
         this.refocusAdd = false;
         body.querySelector<HTMLInputElement>(".lp-cycle-add input[type=text]")?.focus();
@@ -373,6 +375,7 @@ export class CycleView extends ItemView {
     // 今日のタスクの次に、習慣と Inbox（ダッシュボードの役目）
     await this.renderHabitsToday(parent, this.date);
     await this.renderInbox(parent, dateKey, subGoals);
+    await this.renderMonthCalendar(parent);
 
     if (daily.file) {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
@@ -849,17 +852,25 @@ export class CycleView extends ItemView {
     });
   }
 
+  private habitEditing = false;
+
   private async renderHabitsWeek(parent: HTMLElement, monday: Date): Promise<void> {
-    const { habits, path } = await this.habitState(monday);
-    if (habits.length === 0) return;
+    const { habits, file } = await this.habitState(monday);
     const card = parent.createDiv({ cls: "lp-cycle-card lp-habit-card" });
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     head.createSpan({ cls: "lp-cycle-card-title", text: "習慣" });
     const total = habits.length * 7;
     const done = habits.reduce((n, h) => n + HABIT_DAYS.filter((d) => h.checks[d]).length, 0);
-    head.createSpan({ cls: "lp-cycle-count", text: `${done}/${total}` });
-    const edit = head.createEl("a", { cls: "lp-cycle-link", text: "習慣を編集" });
-    edit.onclick = () => void this.plugin.openView("lifeplanner-weekly-plan", this.leaf);
+    if (habits.length > 0) head.createSpan({ cls: "lp-cycle-count", text: `${done}/${total}` });
+    const edit = head.createEl("a", { cls: "lp-cycle-link lp-habit-edit-link", text: this.habitEditing ? "完了" : "編集" });
+    edit.onclick = () => {
+      this.habitEditing = !this.habitEditing;
+      void this.render();
+    };
+    if (this.habitEditing || habits.length === 0) {
+      this.renderHabitEditor(card, habits, file);
+      return;
+    }
     const table = card.createDiv({ cls: "lp-habit-table" });
     const hr = table.createDiv({ cls: "lp-habit-row is-head" });
     hr.createDiv({ cls: "lp-habit-name" });
@@ -879,7 +890,265 @@ export class CycleView extends ItemView {
         cell.onclick = () => void this.setHabit(monday, habits, h.title, d, !on);
       });
     });
-    void path;
+  }
+
+  /** 習慣の追加・名前の変更・削除。週間共有（来週以降の分）と、この週の md の両方に書く。 */
+  private renderHabitEditor(card: HTMLElement, habits: Habit[], weekFile: TFile | null): void {
+    card.createDiv({ cls: "lp-cycle-muted", text: "変えると、この週と来週以降の習慣に入ります（前の週の記録はそのまま）" });
+    const titles = habits.map((h) => h.title);
+    const apply = async (fn: (content: string) => string | null, label: string) => {
+      // 画面に出ている習慣（共通の習慣から出したものも含む）を表に入れてから変える
+      let missed = 0;
+      const step = (c: string) => {
+        const base = titles.reduce((acc, t) => addHabitRow(acc, t) ?? acc, ensureHabitTable(c, titles));
+        const next = fn(base);
+        if (next === null) {
+          missed += 1;
+          return c;
+        }
+        return next;
+      };
+      try {
+        if (weekFile) await this.app.vault.process(weekFile, step);
+        await this.editShared(step);
+        if (missed > 0) {
+          new Notice("変えられませんでした（同じ名前の習慣がある、または ほかで変わっていた）");
+        } else {
+          new Notice(label);
+        }
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+      }
+      await this.afterWrite();
+    };
+    const list = card.createDiv({ cls: "lp-habit-edit-list" });
+    habits.forEach((h) => {
+      const row = list.createDiv({ cls: "lp-habit-edit-row" });
+      const input = row.createEl("input", { type: "text", value: h.title });
+      input.onchange = () => {
+        const next = input.value.trim();
+        if (!next || next === h.title) return;
+        void apply((c) => renameHabitRow(c, h.title, next), `「${next}」に変えました`);
+      };
+      const del = row.createEl("button", { cls: "lp-habit-del", attr: { "aria-label": `${h.title} を消す` } });
+      setIcon(del, "trash-2");
+      del.onclick = () => {
+        if (!window.confirm(`習慣「${h.title}」を外しますか？（この週のチェックも消えます。前の週の記録は残ります）`)) return;
+        void apply((c) => removeHabitRow(c, h.title), `「${h.title}」を外しました`);
+      };
+    });
+    const addRow = card.createDiv({ cls: "lp-cycle-add-row" });
+    const input = addRow.createEl("input", { type: "text", attr: { placeholder: "新しい習慣（例：散歩）" } });
+    const add = addRow.createEl("button", { text: "追加" });
+    const submit = () => {
+      const text = input.value.trim();
+      if (text) void apply((c) => addHabitRow(c, text), `「${text}」を足しました`);
+    };
+    add.onclick = submit;
+    input.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) submit();
+    };
+  }
+
+  // ---------- 月のカレンダー（今日タブ。記録が見える） ----------
+
+  private calendarOpen = false;
+  private scrollToTop = false;
+  private calendarMonth: Date | null = null;
+
+  private async renderMonthCalendar(parent: HTMLElement): Promise<void> {
+    const base = this.calendarMonth ?? new Date(this.date.getFullYear(), this.date.getMonth(), 1);
+    const card = parent.createEl("details", { cls: "lp-cycle-card lp-cal-card" });
+    card.open = this.calendarOpen;
+    const summary = card.createEl("summary", { cls: "lp-cal-summary" });
+    summary.createSpan({ cls: "lp-cycle-card-title", text: "カレンダー" });
+    summary.createSpan({ cls: "lp-cycle-muted", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
+    card.addEventListener("toggle", () => {
+      if (card.open === this.calendarOpen) return;
+      this.calendarOpen = card.open;
+      if (card.open) void this.render();
+    });
+    if (!this.calendarOpen) return;
+
+    const nav = card.createDiv({ cls: "lp-cal-nav" });
+    const prev = nav.createEl("button", { attr: { "aria-label": "前の月" } });
+    setIcon(prev, "chevron-left");
+    nav.createSpan({ cls: "lp-cal-title", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
+    const next = nav.createEl("button", { attr: { "aria-label": "次の月" } });
+    setIcon(next, "chevron-right");
+    const move = (n: number) => {
+      this.calendarMonth = new Date(base.getFullYear(), base.getMonth() + n, 1);
+      void this.render();
+    };
+    prev.onclick = () => move(-1);
+    next.onclick = () => move(1);
+
+    const first = new Date(base.getFullYear(), base.getMonth(), 1);
+    const last = new Date(base.getFullYear(), base.getMonth() + 1, 0);
+    const lead = (first.getDay() + 6) % 7; // 月曜はじまり
+    const days = Array.from({ length: last.getDate() }, (_, i) => new Date(base.getFullYear(), base.getMonth(), i + 1));
+    const records = await Promise.all(days.map((d) => this.service.readDaily(toDateKey(d))));
+    // 習慣：その月にかかる週の md を読む
+    const habitByDay = new Map<string, { done: number; total: number }>();
+    const mondays = new Map<string, Date>();
+    days.forEach((d) => {
+      const m = mondayOfIsoWeek(isoWeek(d)) ?? d;
+      mondays.set(toDateKey(m), m);
+    });
+    for (const monday of mondays.values()) {
+      const path = resolveWeeklyPlanPath(monday, this.plugin.settings.storageDir);
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (!(file instanceof TFile)) continue;
+      const habits = readHabits(await this.app.vault.cachedRead(file));
+      if (habits.length === 0) continue;
+      HABIT_DAYS.forEach((day, i) => {
+        habitByDay.set(toDateKey(addDays(monday, i)), {
+          done: habits.filter((h) => h.checks[day]).length,
+          total: habits.length,
+        });
+      });
+    }
+
+    const grid = card.createDiv({ cls: "lp-cal-grid" });
+    ["月", "火", "水", "木", "金", "土", "日"].forEach((d) => grid.createDiv({ cls: "lp-cal-head", text: d }));
+    for (let i = 0; i < lead; i += 1) grid.createDiv({ cls: "lp-cal-blank" });
+    const todayKey = toDateKey(new Date());
+    const selectedKey = toDateKey(this.date);
+    days.forEach((d, i) => {
+      const key = toDateKey(d);
+      const record = records[i];
+      const stats = dayStats(record.tasks);
+      const habit = habitByDay.get(key);
+      const cell = grid.createEl("button", {
+        cls: [
+          "lp-cal-day",
+          key === todayKey ? "is-today" : "",
+          key === selectedKey ? "is-selected" : "",
+          record.mode === "メンケア" ? "is-care" : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        attr: {
+          "aria-label": `${d.getMonth() + 1}月${d.getDate()}日 タスク ${stats.done}/${stats.planned}${habit ? ` 習慣 ${habit.done}/${habit.total}` : ""}`,
+        },
+      });
+      cell.createDiv({ cls: "lp-cal-num", text: String(d.getDate()) });
+      const marks = cell.createDiv({ cls: "lp-cal-marks" });
+      if (stats.planned > 0) marks.createSpan({ cls: `lp-cal-dot is-${rateTone(stats.rate)}` });
+      if (habit && habit.done > 0) {
+        marks.createSpan({ cls: `lp-cal-dot is-habit${habit.done >= habit.total ? " is-full" : ""}` });
+      }
+      cell.onclick = () => {
+        this.calendarMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+        // その日のタスクが見えるよう、描き直したら上へ戻す
+        this.scrollToTop = true;
+        this.setDate(d);
+      };
+    });
+    const legend = card.createDiv({ cls: "lp-cal-legend" });
+    legend.createSpan({ cls: "lp-cal-dot is-good" });
+    legend.createSpan({ text: "タスク（色は達成率）" });
+    legend.createSpan({ cls: "lp-cal-dot is-habit is-full" });
+    legend.createSpan({ text: "習慣" });
+  }
+
+  // ---------- 週間共有（今月のテーマ・役割・習慣の定義） ----------
+
+  private sharedPath(): string {
+    return resolveLifePlannerPath("Weekly Shared", this.plugin.settings.storageDir);
+  }
+
+  private async readSharedDoc(): Promise<{ roles: string[]; monthThemes: Record<string, string> }> {
+    const file = this.app.vault.getAbstractFileByPath(this.sharedPath());
+    if (!(file instanceof TFile)) return { roles: [], monthThemes: {} };
+    const doc = parseWeeklyShared(await this.app.vault.cachedRead(file));
+    return { roles: doc.roles, monthThemes: doc.monthThemes };
+  }
+
+  private async editShared(fn: (content: string) => string): Promise<void> {
+    const path = this.sharedPath();
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) {
+      await this.app.vault.process(file, fn);
+      return;
+    }
+    const base = serializeWeeklyShared({ routineActions: [], roles: [], monthThemes: {} }, this.plugin.settings.defaultTags);
+    const dir = path.split("/").slice(0, -1).join("/");
+    if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    await this.app.vault.create(path, fn(base));
+  }
+
+  private themeEditing = false;
+
+  /** 今週タブの一番上：今月のテーマ（1行）と、役割を使うかどうか。 */
+  private async renderWeekTheme(parent: HTMLElement, monday: Date): Promise<string[]> {
+    const shared = await this.readSharedDoc();
+    // 週の真ん中（木曜）の月をその週の月とする
+    const month = getMonthKey(addDays(monday, 3));
+    const theme = (shared.monthThemes[month] ?? "").trim();
+    const card = parent.createDiv({ cls: "lp-cycle-card lp-theme-card" });
+    const row = card.createDiv({ cls: "lp-theme-row" });
+    row.createSpan({ cls: "lp-theme-label", text: `${Number(month.slice(5))}月のテーマ` });
+    if (this.themeEditing) {
+      const input = row.createEl("input", { type: "text", value: theme, attr: { placeholder: "この月に大事にしたいこと" } });
+      const save = async () => {
+        this.themeEditing = false;
+        if (input.value.trim() !== theme) {
+          await this.editShared((c) => setMonthTheme(c, month, input.value));
+          await this.afterWrite();
+        } else {
+          void this.render();
+        }
+      };
+      input.onkeydown = (event) => {
+        if (event.key === "Enter" && !event.isComposing) void save();
+      };
+      input.onblur = () => void save();
+      window.setTimeout(() => input.focus(), 0);
+    } else {
+      const text = row.createEl("button", { cls: `lp-theme-text${theme ? "" : " is-empty"}`, text: theme || "タップして書く" });
+      text.onclick = () => {
+        this.themeEditing = true;
+        void this.render();
+      };
+    }
+    const roles = card.createDiv({ cls: "lp-theme-roles" });
+    const toggle = roles.createEl("button", {
+      cls: `lp-role-toggle${this.plugin.settings.useRoles ? " is-on" : ""}`,
+      text: this.plugin.settings.useRoles ? "役割で分ける：オン" : "役割で分ける：オフ",
+    });
+    toggle.onclick = async () => {
+      this.plugin.settings.useRoles = !this.plugin.settings.useRoles;
+      await this.plugin.saveSettings();
+      void this.render();
+    };
+    if (this.plugin.settings.useRoles) {
+      roles.createSpan({
+        cls: "lp-cycle-muted",
+        text: shared.roles.length ? shared.roles.join("・") : "役割がまだありません（週間共有の「役割と重点タスク」に書く）",
+      });
+    }
+    return shared.roles;
+  }
+
+  private rolePill(parent: HTMLElement, goal: GoalRecord, roles: string[]): void {
+    const pill = parent.createEl("button", { cls: `lp-role-pill${goal.role ? "" : " is-empty"}`, text: goal.role || "役割" });
+    pill.onclick = (event) => {
+      event.stopPropagation();
+      const menu = new Menu();
+      [...roles, ""].forEach((role) =>
+        menu.addItem((m) =>
+          m
+            .setTitle(role || "役割なし")
+            .setChecked(goal.role === role)
+            .onClick(async () => {
+              await this.service.setGoalFields(goal.file, { role: role || null });
+              await this.afterWrite();
+            })
+        )
+      );
+      menu.showAtMouseEvent(event);
+    };
   }
 
   // ---------- 今週 ----------
@@ -906,6 +1175,8 @@ export class CycleView extends ItemView {
       "今週"
     );
 
+    const roles = await this.renderWeekTheme(parent, monday);
+
     const hero = parent.createDiv({ cls: "lp-cycle-card lp-cycle-hero is-compact" });
     this.ring(hero, weekStats.rate, 56);
     const text = hero.createDiv({ cls: "lp-cycle-hero-text" });
@@ -925,7 +1196,20 @@ export class CycleView extends ItemView {
         text: "この週の小目標はまだありません。下から追加するか、Claude Code に「目標決めしよう」と話しかけてください。",
       });
     }
-    current.forEach((goal) => this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name))));
+    if (this.plugin.settings.useRoles && current.length > 0) {
+      // 役割ごとに分ける（役割の順、役割なしは最後）
+      const order = [...roles, ...current.map((g) => g.role).filter((r) => r && !roles.includes(r)), ""];
+      [...new Set(order)].forEach((role) => {
+        const goalsOfRole = current.filter((g) => (g.role || "") === role);
+        if (goalsOfRole.length === 0) return;
+        grid.createDiv({ cls: "lp-role-heading", text: role || "役割なし" });
+        goalsOfRole.forEach((goal) =>
+          this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name)), roles)
+        );
+      });
+    } else {
+      current.forEach((goal) => this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name))));
+    }
 
     const prevWeek = shiftIsoWeek(this.week, -1);
     const leftovers = goals.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.week && g.week < this.week);
@@ -951,7 +1235,7 @@ export class CycleView extends ItemView {
       });
     }
 
-    this.renderAddSubGoal(parent, goals);
+    this.renderAddSubGoal(parent, goals, this.plugin.settings.useRoles ? roles : null);
   }
 
   private renderWeekStripFor(parent: HTMLElement, dailies: DailyRecord[]): void {
@@ -984,7 +1268,7 @@ export class CycleView extends ItemView {
     void this.render();
   }
 
-  private subGoalCard(parent: HTMLElement, goal: GoalRecord, tasks: DailyRecord["tasks"]): void {
+  private subGoalCard(parent: HTMLElement, goal: GoalRecord, tasks: DailyRecord["tasks"], roles: string[] | null = null): void {
     const card = parent.createDiv({ cls: "lp-cycle-card lp-cycle-goal lp-cycle-subgoal" });
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     const title = head.createEl("a", { cls: "lp-cycle-card-title lp-cycle-link", text: goal.name });
@@ -992,6 +1276,7 @@ export class CycleView extends ItemView {
     if (goal.priority) {
       head.createSpan({ cls: `lp-cycle-prio is-p${goal.priority}`, text: `P${goal.priority}` });
     }
+    if (roles) this.rolePill(head, goal, roles);
     if (goal.parent) {
       const p = card.createDiv({ cls: "lp-cycle-muted" });
       p.createSpan({ text: "↑ " });
@@ -1013,7 +1298,7 @@ export class CycleView extends ItemView {
     };
   }
 
-  private renderAddSubGoal(parent: HTMLElement, goals: GoalRecord[]): void {
+  private renderAddSubGoal(parent: HTMLElement, goals: GoalRecord[], roles: string[] | null = null): void {
     const details = parent.createEl("details", { cls: "lp-cycle-card lp-cycle-add-goal" });
     details.createEl("summary", { text: "＋ 小目標を追加" });
     const form = details.createDiv({ cls: "lp-cycle-form" });
@@ -1026,16 +1311,23 @@ export class CycleView extends ItemView {
     const prio = form.createEl("select");
     [1, 2, 3].forEach((p) => prio.createEl("option", { value: String(p), text: `優先度 ${p}` }));
     prio.value = "2";
+    let roleSelect: HTMLSelectElement | null = null;
+    if (roles && roles.length > 0) {
+      roleSelect = form.createEl("select");
+      roleSelect.createEl("option", { value: "", text: "役割（任意）" });
+      roles.forEach((r) => roleSelect?.createEl("option", { value: r, text: r }));
+    }
     const button = form.createEl("button", { text: "追加", cls: "mod-cta" });
     button.onclick = async () => {
       try {
-        await this.service.createGoal({
+        const created = await this.service.createGoal({
           name: name.value,
           kind: "小目標",
           parent: parentSelect.value,
           week: this.week,
           priority: Number(prio.value),
         });
+        if (roleSelect?.value) await this.service.setGoalFields(created, { role: roleSelect.value });
         await this.afterWrite();
       } catch (error) {
         new Notice(error instanceof Error ? error.message : String(error));
@@ -1811,7 +2103,7 @@ export class CycleView extends ItemView {
       this.exercisesOpen = card.open;
     });
     const head = card.createEl("summary", { cls: "lp-ex-card-head" });
-    head.createSpan({ cls: "lp-cycle-mission-label", text: "土台を書く前の演習" });
+    head.createSpan({ cls: "lp-cycle-mission-label", text: "演習・記録" });
     head.createSpan({ cls: "lp-ex-card-hint", text: `${EXERCISES.length}つ中 ${done}つ記入` });
     card.createDiv({
       cls: "lp-ex-card-hint lp-ex-card-flow",
@@ -1829,6 +2121,24 @@ export class CycleView extends ItemView {
           if (changed) void this.render();
         }).open();
     });
+    // ときどき書き足す記録（以前の「その他」から移した）
+    card.createDiv({ cls: "lp-ex-card-hint lp-ex-card-sub", text: "書きためる記録" });
+    const records = card.createDiv({ cls: "lp-ex-chips" });
+    const open = (label: string, target: NavTarget) => {
+      const chip = records.createEl("button", { cls: "lp-ex-chip is-record", text: label });
+      chip.onclick = () => void this.plugin.navigateToTarget(target, this.leaf);
+    };
+    open("心に残った言葉", { type: "exercise", section: "心に残った言葉・座右の銘" });
+    open("約束", { type: "view", viewType: "lifeplanner-promise" });
+    (this.plugin.settings.customTemplates ?? []).forEach((t) => open(t.label, { type: "template", templateId: t.id }));
+    const add = records.createEl("button", { cls: "lp-ex-chip is-record is-add", text: "＋ シートを作る" });
+    add.onclick = () => {
+      const setting = (this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } }).setting;
+      if (!setting) return;
+      setting.open();
+      setting.openTabById(this.plugin.manifest.id);
+      new Notice("「タブ/テンプレート設定」でシート（自作の表）を作れます");
+    };
   }
 
   private exercisePath(): string {
