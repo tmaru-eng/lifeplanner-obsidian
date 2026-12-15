@@ -1304,15 +1304,24 @@ export class CycleView extends ItemView {
         this.missionOpen.add(type);
         void this.render();
       };
-      // 3つとも、閉じていても1行目は見える（そろえる）
-      const firstLine = content
-        .split("\n")
-        .map((line) => line.replace(/^#+\s*|^[-*]\s*|^\d+\.\s*/, "").trim())
-        .find((line) => line.length > 0);
-      summary.createDiv({
-        cls: "lp-cycle-mission-first",
-        text: empty || !firstLine ? "まだ書かれていません。「編集」から書けます。" : firstLine,
-      });
+      // 閉じているときは要約、開くと種類ごとの見た目で出す（md のままは見せない）
+      // 表・箇条書き以外の行があっても、表示は読み取れた行で出す（その行は md で見られる）
+      const rows = parseFoundation(raw, type);
+      const structured = rows.length > 0 || !hasUnparsedContent(raw, type);
+      const sum = summary.createDiv({ cls: "lp-cycle-mission-first" });
+      if (empty || (structured && rows.length === 0)) {
+        sum.setText("まだ書かれていません。「編集」から書けます。");
+        sum.addClass("is-empty");
+      } else if (!structured) {
+        const firstLine = content
+          .split("\n")
+          .filter((line) => !line.trim().startsWith("|"))
+          .map((line) => line.replace(/^#+\s*|^[-*]\s*|^\d+\.\s*/, "").trim())
+          .find((line) => line.length > 0);
+        sum.setText(firstLine ?? "");
+      } else {
+        this.renderFoundationSummary(sum, type, rows);
+      }
       if (editing) {
         this.renderFoundationEditor(card, type, path, label, raw);
         continue;
@@ -1320,8 +1329,70 @@ export class CycleView extends ItemView {
       if (empty) {
         continue;
       }
+      if (structured) {
+        this.renderFoundationView(card, type, rows);
+        continue;
+      }
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
       await MarkdownRenderer.render(this.app, content, body, path, this);
+    }
+  }
+
+  /** 閉じているときの要約。 */
+  private renderFoundationSummary(el: HTMLElement, type: FoundationKind, rows: string[][]): void {
+    if (type === "Mission") {
+      el.setText(rows[0][0]);
+      if (rows.length > 1) {
+        el.createSpan({ cls: "lp-fd-more", text: ` ほか${rows.length - 1}件` });
+      }
+      return;
+    }
+    el.addClass("is-chips");
+    if (type === "Values") {
+      rows.slice(0, 8).forEach((r) => el.createSpan({ cls: "lp-fd-chip is-value", text: r[0] || r[1] }));
+      if (rows.length > 8) {
+        el.createSpan({ cls: "lp-fd-more", text: `ほか${rows.length - 8}件` });
+      }
+      return;
+    }
+    for (const [key, label] of HDB_GROUPS) {
+      const n = rows.filter((r) => hdbKey(r[0]) === key).length;
+      if (n > 0) {
+        el.createSpan({ cls: `lp-fd-chip is-${key || "none"}`, text: `${label} ${n}` });
+      }
+    }
+  }
+
+  /** 開いたときの見た目（ミッション＝番号つきの行、価値観＝カード、Have/Do/Be＝種別ごと）。 */
+  private renderFoundationView(card: HTMLElement, type: FoundationKind, rows: string[][]): void {
+    const view = card.createDiv({ cls: `lp-fd-view is-${type === "Have Do Be" ? "hdb" : type.toLowerCase()}` });
+    if (type === "Mission") {
+      const list = view.createEl("ol", { cls: "lp-fd-mission" });
+      rows.forEach((r) => list.createEl("li", { text: r[0] }));
+      return;
+    }
+    if (type === "Values") {
+      rows.forEach((r) => {
+        const c = view.createDiv({ cls: "lp-fd-value" });
+        c.createDiv({ cls: "lp-fd-value-name", text: r[0] || "（名前なし）" });
+        if (r[1]) {
+          c.createDiv({ cls: "lp-fd-value-desc", text: r[1] });
+        }
+      });
+      return;
+    }
+    for (const [key, label, hint] of HDB_GROUPS) {
+      const items = rows.filter((r) => hdbKey(r[0]) === key);
+      if (items.length === 0) {
+        continue;
+      }
+      const group = view.createDiv({ cls: `lp-fd-hdb-group is-${key || "none"}` });
+      const head = group.createDiv({ cls: "lp-fd-hdb-head" });
+      head.createSpan({ cls: "lp-fd-hdb-label", text: label });
+      head.createSpan({ cls: "lp-fd-hdb-hint", text: hint });
+      head.createSpan({ cls: "lp-cycle-count", text: String(items.length) });
+      const list = group.createDiv({ cls: "lp-fd-hdb-list" });
+      items.forEach((r) => list.createDiv({ cls: "lp-fd-hdb-item", text: r[1] }));
     }
   }
 
@@ -1452,6 +1523,20 @@ export class CycleView extends ItemView {
     void this.render();
   }
 }
+
+/** Have/Do/Be の種別をそろえる（大文字小文字の違いは同じ、知らない値は未分類）。 */
+function hdbKey(value: string): string {
+  const v = (value || "").trim().toLowerCase();
+  return v === "have" ? "Have" : v === "do" ? "Do" : v === "be" ? "Be" : "";
+}
+
+/** Have/Do/Be のまとまり：[種別の値, 見出し, 説明] */
+const HDB_GROUPS: Array<[string, string, string]> = [
+  ["Have", "Have", "持ちたいもの"],
+  ["Do", "Do", "したいこと"],
+  ["Be", "Be", "ありたい姿"],
+  ["", "未分類", "編集で種別を選べます"],
+];
 
 /** 「＋ 目標を追加」（親なし）の入力を出しているとき addingChildOf に入れる印。 */
 const ROOT = "\u0000root";
