@@ -1263,14 +1263,14 @@
   --lp-kind-7: var(--color-red);
   --lp-kind-8: var(--text-faint);
 }
-.lp-cycle-kind.is-k1, .lp-cycle-tree-row.is-k1 { --lp-kind: var(--lp-kind-1); }
-.lp-cycle-kind.is-k2, .lp-cycle-tree-row.is-k2 { --lp-kind: var(--lp-kind-2); }
-.lp-cycle-kind.is-k3, .lp-cycle-tree-row.is-k3 { --lp-kind: var(--lp-kind-3); }
-.lp-cycle-kind.is-k4, .lp-cycle-tree-row.is-k4 { --lp-kind: var(--lp-kind-4); }
-.lp-cycle-kind.is-k5, .lp-cycle-tree-row.is-k5 { --lp-kind: var(--lp-kind-5); }
-.lp-cycle-kind.is-k6, .lp-cycle-tree-row.is-k6 { --lp-kind: var(--lp-kind-6); }
-.lp-cycle-kind.is-k7, .lp-cycle-tree-row.is-k7 { --lp-kind: var(--lp-kind-7); }
-.lp-cycle-kind.is-k8, .lp-cycle-tree-row.is-k8 { --lp-kind: var(--lp-kind-8); }
+.lp-cycle-kind.is-k1, .lp-cycle-tree-row.is-k1, .lp-cycle-goal-card.is-k1 { --lp-kind: var(--lp-kind-1); }
+.lp-cycle-kind.is-k2, .lp-cycle-tree-row.is-k2, .lp-cycle-goal-card.is-k2 { --lp-kind: var(--lp-kind-2); }
+.lp-cycle-kind.is-k3, .lp-cycle-tree-row.is-k3, .lp-cycle-goal-card.is-k3 { --lp-kind: var(--lp-kind-3); }
+.lp-cycle-kind.is-k4, .lp-cycle-tree-row.is-k4, .lp-cycle-goal-card.is-k4 { --lp-kind: var(--lp-kind-4); }
+.lp-cycle-kind.is-k5, .lp-cycle-tree-row.is-k5, .lp-cycle-goal-card.is-k5 { --lp-kind: var(--lp-kind-5); }
+.lp-cycle-kind.is-k6, .lp-cycle-tree-row.is-k6, .lp-cycle-goal-card.is-k6 { --lp-kind: var(--lp-kind-6); }
+.lp-cycle-kind.is-k7, .lp-cycle-tree-row.is-k7, .lp-cycle-goal-card.is-k7 { --lp-kind: var(--lp-kind-7); }
+.lp-cycle-kind.is-k8, .lp-cycle-tree-row.is-k8, .lp-cycle-goal-card.is-k8 { --lp-kind: var(--lp-kind-8); }
 
 .lp-cycle-kind[class*="is-k"] {
   color: var(--text-normal);
@@ -1311,8 +1311,7 @@
   gap: 6px;
 }
 .lp-cycle-tree-row {
-  margin-left: calc(var(--lp-depth, 0) * 14px);
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--background-modifier-border);
   border-left: 3px solid var(--lp-kind, var(--background-modifier-border));
   border-radius: 8px;
@@ -1465,4 +1464,152 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   display: flex;
   justify-content: space-between;
   align-items: center;
+}
+
+/* ===== 目標の表示（2026-12-16 見直し） ===== */
+.lp-cycle-tree-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.lp-cycle-tree { gap: 8px; }
+.lp-cycle-tree-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lp-cycle-tree-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 10px;
+  padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--text-faint) 35%, transparent);
+}
+.lp-cycle-tree-children.is-flat {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: none;
+}
+.lp-cycle-tree-row,
+.lp-cycle-goal-card {
+  position: relative;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 4px solid var(--lp-kind, var(--background-modifier-border));
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--lp-kind, transparent) 9%, transparent), transparent 55%),
+    var(--background-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px 12px;
+  gap: 6px;
+  transition: box-shadow 120ms ease;
+}
+.lp-cycle-tree-row:hover,
+.lp-cycle-goal-card:hover {
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+}
+.lp-cycle-tree-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.lp-cycle-tree-spacer { flex: 1 1 auto; }
+.lp-cycle-tree-name {
+  display: block;
+  font-size: 1.05em;
+  font-weight: 650;
+  line-height: 1.45;
+  padding-left: 2px;
+  color: var(--text-normal);
+}
+.lp-cycle-tree-row.is-k1 .lp-cycle-tree-name { font-size: 1.15em; }
+.lp-cycle-tree-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lp-cycle-goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+.lp-cycle-chip-icon { display: inline-flex; }
+.lp-cycle-chip-icon svg { width: 12px; height: 12px; }
+.lp-cycle-tree-more {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.lp-cycle-status-pill {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.78em;
+  font-weight: 600;
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+.lp-cycle-status-pill.is-active {
+  background: color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+  color: var(--text-accent);
+}
+.lp-cycle-status-pill.is-hold {
+  background: color-mix(in srgb, var(--color-yellow) 18%, transparent);
+  color: var(--text-normal);
+}
+.lp-cycle-status-pill.is-done {
+  background: color-mix(in srgb, var(--color-green) 18%, transparent);
+  color: var(--text-normal);
+}
+.lp-cycle-status-pill.is-dropped {
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+}
+.lp-cycle-kind[class*="is-k"] {
+  font-size: 0.72em;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-left-width: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lp-kind) 20%, transparent);
+}
+.lp-cycle-tree-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--interactive-accent);
+  border-radius: 12px;
+  background: var(--background-secondary);
+}
+.lp-cycle-tree-form.is-child { margin-left: 22px; }
+.lp-cycle-tree-form .lp-cycle-tree-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-left: 0;
+}
+.lp-cycle-goal-card .lp-cycle-goal-top { gap: 4px; }
+
+/* スマホ：押しやすさと横幅 */
+@container lpcycle (max-width: 560px) {
+  .lp-cycle-tree-children {
+    margin-left: 4px;
+    padding-left: 8px;
+  }
+  .lp-cycle-tree-head { flex-wrap: wrap; row-gap: 4px; }
+  .lp-cycle-tree-toggle { width: 36px; height: 36px; }
+  .lp-cycle-status-pill { height: 32px; padding: 0 12px; font-size: 0.85em; }
+  .lp-cycle-tree-more { width: 40px; height: 36px; }
+  .lp-drag-handle { width: 28px; min-height: 36px; }
+  .lp-cycle-tree-head { gap: 6px; }
+  .lp-cycle-tree-form.is-child { margin-left: 8px; }
 }
