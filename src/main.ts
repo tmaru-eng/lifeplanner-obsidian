@@ -67,10 +67,14 @@ export default class LifePlannerPlugin extends Plugin {
 
   async loadSettings(): Promise<void> {
     const data = ((await this.loadData()) ?? {}) as Record<string, unknown>;
-    const pick = (key: keyof LifePlannerSettings) =>
+    const pick = (key: "storageDir" | "cycleDir") =>
       typeof data[key] === "string" && (data[key] as string).trim() ? (data[key] as string) : DEFAULT_SETTINGS[key];
     // 以前の画面の設定（navLayout など）は読まない。保存し直すと消える
-    this.settings = { storageDir: pick("storageDir"), cycleDir: pick("cycleDir") };
+    this.settings = {
+      storageDir: pick("storageDir"),
+      cycleDir: pick("cycleDir"),
+      goalsView: data.goalsView === "board" ? "board" : "tree",
+    };
   }
 
   async saveSettings(): Promise<void> {

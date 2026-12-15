@@ -1242,3 +1242,121 @@
     grid-row: 1;
   }
 }
+
+/* 目標の種類の色（人生目標=1 … 小目標=7）。文字は通常色、背景と左端だけ色を付ける */
+.lifeplanner-cycle {
+  --lp-kind-1: var(--color-purple);
+  --lp-kind-2: var(--color-blue);
+  --lp-kind-3: var(--color-cyan);
+  --lp-kind-4: var(--color-green);
+  --lp-kind-5: var(--color-yellow);
+  --lp-kind-6: var(--color-orange);
+  --lp-kind-7: var(--color-red);
+  --lp-kind-8: var(--text-faint);
+}
+.lp-cycle-kind.is-k1, .lp-cycle-tree-row.is-k1 { --lp-kind: var(--lp-kind-1); }
+.lp-cycle-kind.is-k2, .lp-cycle-tree-row.is-k2 { --lp-kind: var(--lp-kind-2); }
+.lp-cycle-kind.is-k3, .lp-cycle-tree-row.is-k3 { --lp-kind: var(--lp-kind-3); }
+.lp-cycle-kind.is-k4, .lp-cycle-tree-row.is-k4 { --lp-kind: var(--lp-kind-4); }
+.lp-cycle-kind.is-k5, .lp-cycle-tree-row.is-k5 { --lp-kind: var(--lp-kind-5); }
+.lp-cycle-kind.is-k6, .lp-cycle-tree-row.is-k6 { --lp-kind: var(--lp-kind-6); }
+.lp-cycle-kind.is-k7, .lp-cycle-tree-row.is-k7 { --lp-kind: var(--lp-kind-7); }
+.lp-cycle-kind.is-k8, .lp-cycle-tree-row.is-k8 { --lp-kind: var(--lp-kind-8); }
+
+.lp-cycle-kind[class*="is-k"] {
+  color: var(--text-normal);
+  border-color: transparent;
+  border-left: 3px solid var(--lp-kind);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--lp-kind) 16%, transparent);
+}
+
+/* 階層｜状態 の切り替え */
+.lp-cycle-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  margin: 0 0 10px;
+  border-radius: 8px;
+  background: var(--background-secondary);
+}
+.lp-cycle-seg button {
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.lp-cycle-seg button.is-active {
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-weight: 600;
+}
+
+/* 階層表示 */
+.lp-cycle-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lp-cycle-tree-row {
+  margin-left: calc(var(--lp-depth, 0) * 14px);
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--lp-kind, var(--background-modifier-border));
+  border-radius: 8px;
+  background: var(--background-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lp-cycle-tree-row.is-dim { opacity: 0.55; }
+.lp-cycle-tree-row.is-closed .lp-cycle-tree-name { color: var(--text-muted); }
+.lp-cycle-tree-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.lp-cycle-tree-toggle {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  flex: 0 0 auto;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+.lp-cycle-tree-toggle.is-leaf { visibility: hidden; }
+.lp-cycle-tree-name {
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-normal);
+  text-decoration: none;
+  cursor: pointer;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lp-cycle-tree-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-left: 28px;
+}
+.lp-cycle-tree-meta .lp-cycle-status-select { margin-left: auto; }
+.lp-cycle-tree-add {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  color: var(--text-muted);
+}
+.lp-cycle-tree-form input[type="text"] { width: 100%; }
+.lp-cycle-tree-form .lp-cycle-tree-meta { padding-left: 0; }
+
+.lp-cycle-tree-form select.is-hidden { display: none; }
+.lp-cycle-tree-row.is-new {
+  box-shadow: 0 0 0 2px var(--interactive-accent);
+}

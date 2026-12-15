@@ -6,11 +6,14 @@ export interface LifePlannerSettings {
   storageDir: string;
   /** サイクル（目標・日次・振り返り）の md がある場所 */
   cycleDir: string;
+  /** 目標タブの表示：階層（親子のツリー）か状態（かんばん） */
+  goalsView: "tree" | "board";
 }
 
 export const DEFAULT_SETTINGS: LifePlannerSettings = {
   storageDir: "50_Projects/LifePlanner",
   cycleDir: "50_Projects/LifePlanner/サイクル",
+  goalsView: "tree",
 };
 
 export class LifePlannerSettingTab extends PluginSettingTab {

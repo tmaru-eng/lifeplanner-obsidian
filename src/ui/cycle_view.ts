@@ -1,4 +1,4 @@
-import { ItemView, MarkdownRenderer, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
+import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import {
   GOAL_KINDS,
@@ -20,6 +20,7 @@ import {
   weekOfMonth,
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
+import { GoalTreeNode, buildGoalTree, childKinds, descendantNames, filterGoalTree, kindLevel } from "../services/goal_tree";
 import { enableTapToBlur } from "./interaction";
 import {
   FOUNDATION_COLUMNS,
@@ -63,6 +64,14 @@ export class CycleView extends ItemView {
   /** 画面で編集中の土台（ミッション・価値観・Have/Do/Be）。 */
   private editingDoc: FoundationKind | null = null;
   private flushFoundation: (() => Promise<void>) | null = null;
+  /** 階層表示で開いている目標（名前 → 開閉）。無いものは2段目まで開く。 */
+  private treeOpen = new Map<string, boolean>();
+  /** 子を追加する入力行を出している親 */
+  private addingChildOf: string | null = null;
+  /** 子の追加の入力途中（再描画で消さないため） */
+  private childDraft = { name: "", kind: "", week: "this" };
+  /** 作った直後に見せる目標 */
+  private focusGoal: string | null = null;
   private service: CycleService;
   private bodyEl: HTMLElement | null = null;
   private date = new Date();
@@ -686,6 +695,8 @@ export class CycleView extends ItemView {
       );
     const childCount = (name: string) =>
       all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
+    const matches = (g: GoalRecord) =>
+      this.kindFilter === "__all__" ? true : this.kindFilter ? g.kind === this.kindFilter : g.kind !== "小目標";
     const head = parent.createDiv({ cls: "lp-cycle-head" });
     const text = head.createDiv({ cls: "lp-cycle-head-text" });
     text.createDiv({ cls: "lp-cycle-title", text: "目標" });
@@ -699,6 +710,25 @@ export class CycleView extends ItemView {
       this.kindFilter = filter.value;
       void this.render();
     };
+
+    const mode = this.plugin.settings.goalsView;
+    const seg = parent.createDiv({ cls: "lp-cycle-seg", attr: { role: "tablist" } });
+    for (const [value, label] of [
+      ["tree", "階層"],
+      ["board", "状態"],
+    ] as const) {
+      const b = seg.createEl("button", { text: label, cls: value === mode ? "is-active" : "" });
+      b.setAttr("aria-pressed", String(value === mode));
+      b.onclick = async () => {
+        this.plugin.settings.goalsView = value;
+        await this.plugin.saveSettings();
+        void this.render();
+      };
+    }
+    if (mode === "tree") {
+      this.renderGoalTree(parent, all, matches);
+      return;
+    }
 
     const board = parent.createDiv({ cls: "lp-cycle-board" });
     const today = new Date();
@@ -727,7 +757,7 @@ export class CycleView extends ItemView {
         // どのカードも同じ3段（種類と状態／名前／期限と上位）にそろえる。値が無い欄も「なし」で出す
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
-        top.createSpan({ cls: "lp-cycle-kind", text: goal.kind || "種類なし" });
+        top.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
         const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
         title.onclick = () => void this.openFile(goal.file);
         const meta = card.createDiv({ cls: "lp-cycle-goal-meta" });
@@ -764,6 +794,244 @@ export class CycleView extends ItemView {
         };
       });
     });
+  }
+
+  // ---------- 目標の階層 ----------
+
+  private renderGoalTree(parent: HTMLElement, all: GoalRecord[], matches: (g: GoalRecord) => boolean): void {
+    const tree = filterGoalTree(buildGoalTree(all), matches);
+    const wrap = parent.createDiv({ cls: "lp-cycle-tree" });
+    if (tree.length === 0) {
+      wrap.createDiv({ cls: "lp-cycle-empty", text: "目標はまだありません。" });
+      return;
+    }
+    const today = new Date();
+    const MAX_INDENT = 4;
+    const renderNode = (node: GoalTreeNode<GoalRecord>, depth: number, parentName: string) => {
+      const goal = node.goal;
+      // 種類で絞り込んでいるときは、該当が隠れないよう全部開く
+      // 種類で1つに絞っているときは、該当が隠れないよう全部開く（「すべて」「小目標をのぞく」は開閉できる）
+      const narrowed = this.kindFilter !== "" && this.kindFilter !== "__all__";
+      const open = narrowed ? true : this.treeOpen.get(goal.name) ?? depth < 2;
+      const row = wrap.createDiv({
+        cls: `lp-cycle-tree-row is-k${kindLevel(goal.kind)}${node.dim ? " is-dim" : ""}${
+          goal.status === "完了" || goal.status === "見送り" ? " is-closed" : ""
+        }`,
+      });
+      row.style.setProperty("--lp-depth", String(Math.min(depth, MAX_INDENT)));
+      if (this.focusGoal === goal.name) {
+        this.focusGoal = null;
+        row.addClass("is-new");
+        // 描画が DOM に付いてから見せる
+        const reveal = (tries: number) => {
+          if (row.isConnected) {
+            row.scrollIntoView({ block: "center", behavior: "smooth" });
+          } else if (tries > 0) {
+            window.setTimeout(() => reveal(tries - 1), 100);
+          }
+        };
+        window.setTimeout(() => reveal(30), 0);
+      }
+
+      const line1 = row.createDiv({ cls: "lp-cycle-tree-line" });
+      const toggle = line1.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
+      if (node.children.length > 0) {
+        setIcon(toggle, open ? "chevron-down" : "chevron-right");
+        toggle.disabled = narrowed;
+        toggle.onclick = () => {
+          this.treeOpen.set(goal.name, !open);
+          void this.render();
+        };
+      } else {
+        toggle.addClass("is-leaf");
+        toggle.disabled = true;
+      }
+      const name = line1.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
+      name.onclick = () => void this.openFile(goal.file);
+
+      const line2 = row.createDiv({ cls: "lp-cycle-tree-meta" });
+      line2.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+      if (depth > MAX_INDENT && parentName) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `↑ ${parentName}` });
+      }
+      if (node.cycle) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip is-over", text: "親が循環" });
+      }
+      const left = daysUntil(goal.due, today);
+      if (left !== null) {
+        const date = String(goal.due).slice(5).replace("-", "/");
+        const closed = goal.status === "完了" || goal.status === "見送り";
+        const chip = line2.createSpan({
+          cls: "lp-cycle-goal-chip",
+          text: closed ? `期限 ${date}` : `期限 ${date}・${dueText(left)}`,
+        });
+        if (!closed && left >= 0 && left <= 14) chip.addClass("is-soon");
+        if (!closed && left < 0) chip.addClass("is-over");
+      }
+      if (node.children.length > 0 && !open) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `子 ${node.children.length}` });
+      }
+      const select = line2.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
+      GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
+      select.value = goal.status;
+      select.onchange = async () => {
+        await this.service.setGoalFields(goal.file, { status: select.value });
+        await this.afterWrite();
+      };
+      const more = line2.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-tree-add", attr: { "aria-label": "子の追加・親の変更" } });
+      setIcon(more, "more-horizontal");
+      more.onclick = (event) => {
+        const menu = new Menu();
+        if (goal.kind !== "小目標") {
+          menu.addItem((item) =>
+            item
+              .setTitle("子の目標を追加")
+              .setIcon("plus")
+              .onClick(() => {
+                if (this.addingChildOf !== goal.name) {
+                  this.childDraft = { name: "", kind: childKinds(goal.kind)[0] ?? "小目標", week: "this" };
+                }
+                this.addingChildOf = goal.name;
+                this.treeOpen.set(goal.name, true);
+                void this.render();
+              })
+          );
+        }
+        menu.addItem((item) =>
+          item
+            .setTitle("親を変える")
+            .setIcon("git-fork")
+            .onClick(() => this.changeParent(goal, all))
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("md を開く")
+            .setIcon("file-text")
+            .onClick(() => void this.openFile(goal.file))
+        );
+        menu.showAtMouseEvent(event);
+      };
+
+      if (this.addingChildOf === goal.name) {
+        this.renderAddChild(wrap, goal, depth + 1);
+      }
+      if (open) {
+        node.children.forEach((child) => renderNode(child, depth + 1, goal.name));
+      }
+    };
+    tree.forEach((node) => renderNode(node, 0, ""));
+  }
+
+  /** 子の目標を作る入力行。名前を入れて「作る」を押したときにファイルを作る。 */
+  private renderAddChild(wrap: HTMLElement, parentGoal: GoalRecord, depth: number): void {
+    const form = wrap.createDiv({ cls: `lp-cycle-tree-row lp-cycle-tree-form` });
+    form.style.setProperty("--lp-depth", String(Math.min(depth, 4)));
+    const draft = this.childDraft;
+    const input = form.createEl("input", { type: "text", attr: { placeholder: `「${parentGoal.name}」の子の目標` } });
+    input.value = draft.name;
+    input.oninput = () => (draft.name = input.value);
+    const kinds = childKinds(parentGoal.kind);
+    const row = form.createDiv({ cls: "lp-cycle-tree-meta" });
+    const kind = row.createEl("select", { attr: { "aria-label": "種類" } });
+    kinds.forEach((k) => kind.createEl("option", { value: k, text: k }));
+    kind.value = kinds.includes(draft.kind) ? draft.kind : kinds[0];
+    const week = row.createEl("select", { attr: { "aria-label": "どの週の小目標か" } });
+    week.createEl("option", { value: "this", text: "今週" });
+    week.createEl("option", { value: "next", text: "来週" });
+    week.value = draft.week;
+    const syncWeek = () => week.toggleClass("is-hidden", kind.value !== "小目標");
+    syncWeek();
+    kind.onchange = () => {
+      draft.kind = kind.value;
+      syncWeek();
+    };
+    week.onchange = () => (draft.week = week.value);
+    const ok = row.createEl("button", { text: "作る", cls: "mod-cta" });
+    const cancel = row.createEl("button", { text: "やめる" });
+    cancel.onclick = () => {
+      this.addingChildOf = null;
+      this.childDraft = { name: "", kind: "", week: "this" };
+      void this.render();
+    };
+    const submit = async () => {
+      const name = input.value.trim();
+      if (!name) {
+        input.focus();
+        return;
+      }
+      const small = kind.value === "小目標";
+      let created: TFile;
+      try {
+        created = await this.service.createGoal({
+          name,
+          kind: kind.value,
+          parent: parentGoal.name,
+          // 小目標は今週の分として作る（今週タブに出る）
+          week: small ? (week.value === "next" ? shiftIsoWeek(isoWeek(new Date()), 1) : isoWeek(new Date())) : "",
+          priority: null,
+          status: small ? "進行中" : "候補",
+          origin: `g-${Date.now()}`,
+        });
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      // 絞り込みで見えなくなる種類なら「すべて」に切り替えて見せる
+      const visible =
+        this.kindFilter === "__all__" || (this.kindFilter ? kind.value === this.kindFilter : kind.value !== "小目標");
+      if (!visible) {
+        this.kindFilter = "__all__";
+        new Notice("作った目標が見えるよう、表示を「すべて」にしました");
+      }
+      this.addingChildOf = null;
+      this.childDraft = { name: "", kind: "", week: "this" };
+      this.focusGoal = created.basename;
+      this.treeOpen.set(parentGoal.name, true);
+      await this.afterWrite();
+    };
+    ok.onclick = () => void submit();
+    input.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        void submit();
+      }
+    };
+    window.setTimeout(() => input.focus(), 0);
+  }
+
+  /** 親を選び直す。自分と子孫は候補に出さない（循環を作らない）。 */
+  private changeParent(goal: GoalRecord, all: GoalRecord[]): void {
+    const blocked = descendantNames(all, goal.name);
+    const options = [{ name: "", label: "（親なし）" }].concat(
+      all
+        .filter((g) => !blocked.has(g.name) && g.kind !== "小目標" && kindLevel(g.kind) < kindLevel(goal.kind))
+        .map((g) => ({ name: g.name, label: `${g.name}（${g.kind || "種類なし"}）` }))
+    );
+    const view = this;
+    const modal = new (class extends FuzzySuggestModal<{ name: string; label: string }> {
+      getItems() {
+        return options;
+      }
+      getItemText(item: { name: string; label: string }) {
+        return item.label;
+      }
+      async onChooseItem(item: { name: string; label: string }) {
+        await view.service.setGoalFields(goal.file, { parent: item.name ? `[[${item.name}]]` : null });
+        // 移動先の枝を開いて、移した目標が見えるようにする
+        const byName = new Map(all.map((g) => [g.name, g]));
+        let cur = item.name;
+        const seen = new Set<string>();
+        while (cur && !seen.has(cur)) {
+          seen.add(cur);
+          view.treeOpen.set(cur, true);
+          cur = byName.get(cur)?.parent ?? "";
+        }
+        view.focusGoal = goal.name;
+        await view.afterWrite();
+      }
+    })(this.app);
+    modal.setPlaceholder(`「${goal.name}」の親を選ぶ`);
+    modal.open();
   }
 
   // ---------- 振り返り ----------
