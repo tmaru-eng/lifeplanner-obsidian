@@ -123,9 +123,7 @@ export default class LifePlannerPlugin extends Plugin {
     this.addRibbonIcon("refresh-cw", "LifePlanner サイクル", () => {
       void this.openView(CYCLE_TODAY_VIEW_TYPE);
     });
-    this.addRibbonIcon("calendar", "LifePlanner", () => {
-      void this.openView(DASHBOARD_VIEW_TYPE);
-    });
+    // 以前のダッシュボードのアイコンは外した（今日タブがその役。2026-12-16）
   }
 
   /** 新しいタブではなく、いまの LifePlanner のタブで開く */
@@ -325,11 +323,12 @@ export default class LifePlannerPlugin extends Plugin {
       merged.templateOrder = [...filtered, ...missing];
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
-    const NAV_VERSION = 3;
+    // 4：以前の画面を「…」から外し、記録（約束・心に残った言葉）だけにした（2026-12-16）
+    const NAV_VERSION = 4;
     const savedVersion = data?.navVersion ?? ((data as { navV2?: boolean } | undefined)?.navV2 ? 2 : 0);
     if (savedVersion < NAV_VERSION) {
-      // ナビを1段（今日・今週・振り返り・目標＋…）に作り直す。最初の並びは navLayoutBackup に残す
-      merged.navLayoutBackup = data?.navLayoutBackup ?? merged.navLayout;
+      // ナビを作り直す。作り直す前の並びは navLayoutBackup に残す
+      merged.navLayoutBackup = merged.navLayout;
       merged.navLayout = buildDefaultNavLayout();
       merged.navVersion = NAV_VERSION;
       merged.cycleNavAdded = true;

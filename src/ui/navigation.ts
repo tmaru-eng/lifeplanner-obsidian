@@ -174,7 +174,29 @@ export function getNavTargetLabel(
   }
 }
 
+/**
+ * 既定のナビ：今日・今週・振り返り・目標 ＋「…」に記録（約束・心に残った言葉）。
+ * 以前の画面（ダッシュボード・Inbox・週間計画・アクションプラン・イシュー・旧目標一覧・土台の編集・旧演習）は
+ * 2026-12-16 に今日・今週・目標へまとめたので出さない（画面自体は残っていて、md も消していない）。
+ */
 export function buildDefaultNavLayout(): NavLayout {
+  return [
+    {
+      label: CYCLE_NAV_GROUP.label,
+      children: CYCLE_NAV_GROUP.items.map((item) => ({ label: item.label, target: { type: "view", viewType: item.viewType } })),
+    },
+    {
+      label: "記録",
+      children: [
+        { label: "約束", target: { type: "template", templateId: "promise" } },
+        { label: "心に残った言葉", target: { type: "exercise", section: "心に残った言葉・座右の銘" } },
+      ],
+    },
+  ];
+}
+
+/** 以前の既定（NAV_GROUPS をそのまま並べたもの）。設定の「元に戻す」用に残す。 */
+export function buildLegacyNavLayout(): NavLayout {
   return NAV_GROUPS.map((group) => ({
     label: group.label,
     children: group.items.map((item) => ({
