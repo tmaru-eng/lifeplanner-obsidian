@@ -22,28 +22,22 @@ import {
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import { enableTapToBlur } from "./interaction";
 import { renderNavigation } from "./navigation";
-import { BUILTIN_TEMPLATE_BY_VIEW } from "../services/section_templates";
 import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
 import {
   CYCLE_GOALS_VIEW_TYPE,
-  CYCLE_MISSION_VIEW_TYPE,
-  HAVE_DO_BE_VIEW_TYPE,
-  MISSION_VIEW_TYPE,
-  VALUES_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
   LifePlannerViewType,
 } from "./view_types";
 
-export type CycleMode = "today" | "week" | "goals" | "review" | "mission";
+export type CycleMode = "today" | "week" | "goals" | "review";
 
 const MODE_VIEW: Record<CycleMode, LifePlannerViewType> = {
   today: CYCLE_TODAY_VIEW_TYPE,
   week: CYCLE_WEEK_VIEW_TYPE,
   goals: CYCLE_GOALS_VIEW_TYPE,
   review: CYCLE_REVIEW_VIEW_TYPE,
-  mission: CYCLE_MISSION_VIEW_TYPE,
 };
 
 const MODE_TITLE: Record<CycleMode, string> = {
@@ -51,7 +45,6 @@ const MODE_TITLE: Record<CycleMode, string> = {
   week: "今週",
   goals: "目標",
   review: "振り返り",
-  mission: "ミッション",
 };
 
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
@@ -96,19 +89,9 @@ export class CycleView extends ItemView {
     container.empty();
     const view = container.createEl("div", { cls: "lifeplanner-view lifeplanner-cycle" });
     enableTapToBlur(view);
-    renderNavigation(
-      view,
-      MODE_VIEW[this.mode],
-      (target) => {
-        void this.plugin.navigateToTarget(target, this.leaf);
-      },
-      this.plugin.settings.hiddenTabs,
-      this.plugin.settings.navLayout,
-      {
-        templateLabels: this.plugin.getTemplateLabelMap(),
-        enabledTemplates: this.plugin.settings.enabledTemplates,
-      }
-    );
+    renderNavigation(view, MODE_VIEW[this.mode], (viewType) => {
+      void this.plugin.openView(viewType, this.leaf);
+    });
     this.bodyEl = view.createEl("div", { cls: "lp-cycle-body" });
     const onChange = (file: TAbstractFile) => {
       if (this.service.isCyclePath(file.path) && Date.now() > this.selfWriteUntil) {
@@ -152,7 +135,7 @@ export class CycleView extends ItemView {
         await this.renderToday(fragment);
       } else if (this.mode === "week") {
         await this.renderWeek(fragment);
-      } else if (this.mode === "goals" || this.mode === "mission") {
+      } else if (this.mode === "goals") {
         // ミッションは目標の上に置く（長期で見直すものを1か所に）
         this.renderGoals(fragment);
         await this.renderMissionStrip(fragment);
@@ -231,6 +214,21 @@ export class CycleView extends ItemView {
         void this.openFile(file);
       }
     };
+  }
+
+  /** 土台の md をそのまま開く。無ければここで初めて作る（書くつもりで押したとき） */
+  private async editDoc(path: string, label: string): Promise<void> {
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!file) {
+      const dir = path.split("/").slice(0, -1).join("/");
+      if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
+        await this.app.vault.createFolder(dir);
+      }
+      file = await this.app.vault.create(path, `# ${label}\n\n`);
+    }
+    if (file instanceof TFile) {
+      await this.openFile(file);
+    }
   }
 
   private async openFile(file: TFile): Promise<void> {
@@ -828,12 +826,12 @@ export class CycleView extends ItemView {
     } else {
       parent.prepend(strip);
     }
-    const sections: Array<[LifePlannerType, string, LifePlannerViewType]> = [
-      ["Mission", "ミッション", MISSION_VIEW_TYPE],
-      ["Values", "価値観", VALUES_VIEW_TYPE],
-      ["Have Do Be", "Have / Do / Be", HAVE_DO_BE_VIEW_TYPE],
+    const sections: Array<[LifePlannerType, string]> = [
+      ["Mission", "ミッション"],
+      ["Values", "価値観"],
+      ["Have Do Be", "Have / Do / Be"],
     ];
-    for (const [type, label, viewType] of sections) {
+    for (const [type, label] of sections) {
       const path = resolveLifePlannerPath(type, this.plugin.settings.storageDir);
       const file = this.app.vault.getAbstractFileByPath(path);
       const content =
@@ -862,11 +860,7 @@ export class CycleView extends ItemView {
       edit.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        const templateId = BUILTIN_TEMPLATE_BY_VIEW.get(viewType);
-        void this.plugin.navigateToTarget(
-          templateId ? { type: "template", templateId } : { type: "view", viewType },
-          this.leaf
-        );
+        void this.editDoc(path, label);
       };
       if (type === "Mission") {
         // 閉じていても1行目は見える

@@ -26,16 +26,11 @@ cp manifest.json "${DESKTOP_PLUGIN_DIR}/manifest.json"
 cp build/main.js "${DESKTOP_PLUGIN_DIR}/main.js"
 cp styles.css "${DESKTOP_PLUGIN_DIR}/styles.css"
 
-mkdir -p "${DESKTOP_PLUGIN_DIR}/templates"
-cp src/templates/sheets/*.md "${DESKTOP_PLUGIN_DIR}/templates/"
-
 if [[ -d "${VAULT_ROOT}/.obsidian.mobile" ]]; then
   mkdir -p "${MOBILE_PLUGIN_DIR}"
   cp manifest.json "${MOBILE_PLUGIN_DIR}/manifest.json"
   cp build/main.js "${MOBILE_PLUGIN_DIR}/main.js"
   cp styles.css "${MOBILE_PLUGIN_DIR}/styles.css"
-  mkdir -p "${MOBILE_PLUGIN_DIR}/templates"
-  cp src/templates/sheets/*.md "${MOBILE_PLUGIN_DIR}/templates/"
   printf "Deployed to %s\n" "${MOBILE_PLUGIN_DIR}"
 fi
 
