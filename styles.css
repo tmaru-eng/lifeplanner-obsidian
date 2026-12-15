@@ -3514,3 +3514,44 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   color: var(--text-muted);
   font-size: 1.2em;
 }
+
+/* ===== ヘッダーの上を中身が通り抜けないように（2026-12-16） ===== */
+.lifeplanner-nav {
+  z-index: 20;
+  box-shadow: 0 6px 8px -8px rgba(0, 0, 0, 0.35);
+}
+/* ナビの上の余白も塞ぐ（スクロールした中身が見えないように） */
+.lifeplanner-nav::before {
+  content: "";
+  position: absolute;
+  left: -40px;
+  right: -40px;
+  bottom: 100%;
+  height: 48px;
+  background: var(--background-primary);
+}
+/* 新しい演習の入力画面：上（タブ）は固定、下だけスクロール */
+.modal.lp-ex-modal {
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  overflow: hidden;
+}
+.modal.lp-ex-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.lp-ex-top {
+  position: static;
+  flex: none;
+}
+.lp-ex-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 2px 24px;
+}

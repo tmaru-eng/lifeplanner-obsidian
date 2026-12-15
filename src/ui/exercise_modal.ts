@@ -185,9 +185,10 @@ export class ExerciseModal extends Modal {
       if (e.title === def.title) window.setTimeout(() => tab.scrollIntoView({ inline: "center", block: "nearest" }), 0);
     });
 
-    contentEl.createDiv({ cls: "lp-ex-lead", text: def.lead });
+    const scroll = contentEl.createDiv({ cls: "lp-ex-scroll" });
+    scroll.createDiv({ cls: "lp-ex-lead", text: def.lead });
     const body = sections.get(def.title) ?? "";
-    const box = contentEl.createDiv({ cls: "lp-ex-body" });
+    const box = scroll.createDiv({ cls: "lp-ex-body" });
 
     if (def.kind === "questions") {
       const { answers } = parseAnswers(body, def.questions);
