@@ -20,7 +20,8 @@ export const GOAL_KINDS = [
   "小目標",
 ] as const;
 
-export const GOAL_STATUSES = ["進行中", "候補", "保留", "完了", "見送り"] as const;
+// 目標はふつう全部「進行中」。今週なにをやるかは小目標（week）で決める。「候補」は 2026-12-16 にやめた
+export const GOAL_STATUSES = ["進行中", "保留", "完了", "見送り"] as const;
 
 export function kindLevel(kind: string | undefined): number {
   const index = GOAL_KINDS.indexOf((kind ?? "") as (typeof GOAL_KINDS)[number]);

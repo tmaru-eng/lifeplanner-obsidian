@@ -104,7 +104,8 @@ export class CycleService {
           file,
           name: file.basename,
           kind: String(fm.kind ?? ""),
-          status: String(fm.status ?? "候補"),
+          // 以前の「候補」と、状態の無いものは進行中として扱う
+          status: !fm.status || String(fm.status) === "候補" ? "進行中" : String(fm.status),
           parent: linkTarget(fm.parent),
           due: fm.due ? String(fm.due) : "",
           week: fm.week ? String(fm.week) : "",

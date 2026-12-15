@@ -751,18 +751,11 @@ export class CycleView extends ItemView {
       h.createSpan({ cls: "lp-cycle-count", text: String(items.length) });
       const list = column.createDiv({ cls: "lp-cycle-column-list" });
       if (items.length === 0) {
-        const hasCandidates = goals.some((g) => g.status === "候補");
-        list.createDiv({
-          cls: "lp-cycle-empty",
-          text:
-            status === "進行中" && hasCandidates
-              ? "候補から1〜3個選び、右上の状態を「進行中」に"
-              : "なし",
-        });
+        list.createDiv({ cls: "lp-cycle-empty", text: "ここへドラッグすると移せます" });
       }
       items.forEach((goal) => {
         // どのカードも同じ3段（種類と状態／名前／期限と上位）にそろえる。値が無い欄も「なし」で出す
-        const card = list.createDiv({ cls: "lp-cycle-goal-card" });
+        const card = list.createDiv({ cls: `lp-cycle-goal-card is-k${kindLevel(goal.kind)}` });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
         const grip = top.createSpan();
         setIcon(grip, "grip-vertical");
@@ -809,13 +802,11 @@ export class CycleView extends ItemView {
         if (children > 0) {
           meta.createSpan({ cls: "lp-cycle-goal-chip is-accent", text: `小目標 ${children}件` });
         }
-        const select = top.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
-        GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
-        select.value = goal.status;
-        select.onchange = async () => {
-          await this.service.setGoalFields(goal.file, { status: select.value });
-          await this.afterWrite();
-        };
+        top.createDiv({ cls: "lp-cycle-tree-spacer" });
+        this.statusPill(top, goal);
+        const more = top.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-tree-more", attr: { "aria-label": "メニュー" } });
+        setIcon(more, "more-horizontal");
+        more.onclick = (event) => this.goalMenu(event, goal, all);
       });
     });
   }
@@ -824,32 +815,52 @@ export class CycleView extends ItemView {
 
   private renderGoalTree(parent: HTMLElement, all: GoalRecord[], matches: (g: GoalRecord) => boolean): void {
     const tree = filterGoalTree(buildGoalTree(all), matches);
+    const bar = parent.createDiv({ cls: "lp-cycle-tree-bar" });
+    const addRoot = bar.createEl("button", { cls: "mod-cta", text: "＋ 目標を追加" });
+    addRoot.onclick = () => {
+      // 書きかけがあれば閉じずに残す
+      if (this.addingChildOf === ROOT && !this.childDraft.name.trim()) {
+        this.addingChildOf = null;
+      } else {
+        this.addingChildOf = ROOT;
+        if (!this.childDraft.name.trim()) {
+          this.childDraft = { name: "", kind: "人生目標", week: "this" };
+        }
+      }
+      void this.render();
+    };
+    const ask = bar.createEl("button", { text: "AI と目標を決める" });
+    ask.onclick = () => void this.copyPrompt("目標決めしよう");
+
     const wrap = parent.createDiv({ cls: "lp-cycle-tree" });
+    if (this.addingChildOf === ROOT) {
+      this.renderAddChild(wrap, null);
+    }
     // ドラッグ中だけ出る「親なし」の落とし先
     wrap.createDiv({ cls: "lp-cycle-tree-root", text: "ここに置くと親なし（いちばん上）", attr: { "data-goal": "" } });
     const byName = new Map(all.map((g) => [g.name, g]));
     if (tree.length === 0) {
-      wrap.createDiv({ cls: "lp-cycle-empty", text: "目標はまだありません。" });
+      wrap.createDiv({ cls: "lp-cycle-empty", text: "目標はまだありません。「＋ 目標を追加」から人生目標を書けます。" });
       return;
     }
     const today = new Date();
+    const thisWeek = isoWeek(today);
     const MAX_INDENT = 4;
-    const renderNode = (node: GoalTreeNode<GoalRecord>, depth: number, parentName: string) => {
+    // 種類で1つに絞っているときは、該当が隠れないよう全部開く（「すべて」「小目標をのぞく」は開閉できる）
+    const narrowed = this.kindFilter !== "" && this.kindFilter !== "__all__";
+
+    const renderNode = (node: GoalTreeNode<GoalRecord>, host: HTMLElement, depth: number, parentName: string) => {
       const goal = node.goal;
-      // 種類で絞り込んでいるときは、該当が隠れないよう全部開く
-      // 種類で1つに絞っているときは、該当が隠れないよう全部開く（「すべて」「小目標をのぞく」は開閉できる）
-      const narrowed = this.kindFilter !== "" && this.kindFilter !== "__all__";
       const open = narrowed ? true : this.treeOpen.get(goal.name) ?? depth < 2;
-      const row = wrap.createDiv({
-        cls: `lp-cycle-tree-row is-k${kindLevel(goal.kind)}${node.dim ? " is-dim" : ""}${
-          goal.status === "完了" || goal.status === "見送り" ? " is-closed" : ""
-        }`,
+      const closed = goal.status === "完了" || goal.status === "見送り";
+      const item = host.createDiv({ cls: "lp-cycle-tree-item" });
+      const row = item.createDiv({
+        cls: `lp-cycle-tree-row is-k${kindLevel(goal.kind)}${node.dim ? " is-dim" : ""}${closed ? " is-closed" : ""}`,
       });
-      row.style.setProperty("--lp-depth", String(Math.min(depth, MAX_INDENT)));
+      row.dataset.goal = goal.name;
       if (this.focusGoal === goal.name) {
         this.focusGoal = null;
         row.addClass("is-new");
-        // 描画が DOM に付いてから見せる
         const reveal = (tries: number) => {
           if (row.isConnected) {
             row.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -860,11 +871,10 @@ export class CycleView extends ItemView {
         window.setTimeout(() => reveal(30), 0);
       }
 
-      row.dataset.goal = goal.name;
-      const line1 = row.createDiv({ cls: "lp-cycle-tree-line" });
-      const grip = line1.createSpan();
+      // 1段目：つまみ・開閉・種類・状態・メニュー
+      const head = row.createDiv({ cls: "lp-cycle-tree-head" });
+      const grip = head.createSpan();
       setIcon(grip, "grip-vertical");
-      // ほかの目標の上に落とすと、その子になる（自分と子孫、同じか下の種類には落とせない）
       const blocked = descendantNames(all, goal.name);
       makeDraggable({
         handle: grip,
@@ -896,7 +906,7 @@ export class CycleView extends ItemView {
           await this.afterWrite();
         },
       });
-      const toggle = line1.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
+      const toggle = head.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
       if (node.children.length > 0) {
         setIcon(toggle, open ? "chevron-down" : "chevron-right");
         toggle.disabled = narrowed;
@@ -908,97 +918,140 @@ export class CycleView extends ItemView {
         toggle.addClass("is-leaf");
         toggle.disabled = true;
       }
-      const name = line1.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
+      head.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+      head.createDiv({ cls: "lp-cycle-tree-spacer" });
+      this.statusPill(head, goal);
+      const more = head.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-tree-more", attr: { "aria-label": "メニュー" } });
+      setIcon(more, "more-horizontal");
+      more.onclick = (event) => this.goalMenu(event, goal, all);
+
+      // 2段目：名前（タップで編集）
+      const name = row.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
       name.onclick = () => this.editGoal(goal, all);
 
-      const line2 = row.createDiv({ cls: "lp-cycle-tree-meta" });
-      line2.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+      // 3段目：期限・子・今週の小目標
+      const foot = row.createDiv({ cls: "lp-cycle-tree-foot" });
       if (depth > MAX_INDENT && parentName) {
-        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `↑ ${parentName}` });
+        foot.createSpan({ cls: "lp-cycle-goal-chip", text: `↑ ${parentName}` });
       }
       if (node.cycle) {
-        line2.createSpan({ cls: "lp-cycle-goal-chip is-over", text: "親が循環" });
+        foot.createSpan({ cls: "lp-cycle-goal-chip is-over", text: "親が循環" });
       }
       const left = daysUntil(goal.due, today);
       if (left !== null) {
         const date = String(goal.due).slice(5).replace("-", "/");
-        const closed = goal.status === "完了" || goal.status === "見送り";
-        const chip = line2.createSpan({
-          cls: "lp-cycle-goal-chip",
-          text: closed ? `期限 ${date}` : `期限 ${date}・${dueText(left)}`,
-        });
+        const chip = foot.createSpan({ cls: "lp-cycle-goal-chip", text: closed ? `期限 ${date}` : `期限 ${date}・${dueText(left)}` });
+        setIcon(chip.createSpan({ cls: "lp-cycle-chip-icon" }), "calendar");
+        chip.prepend(chip.lastChild!);
         if (!closed && left >= 0 && left <= 14) chip.addClass("is-soon");
         if (!closed && left < 0) chip.addClass("is-over");
       }
-      if (node.children.length > 0 && !open) {
-        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `子 ${node.children.length}` });
+      const kids = all.filter((g) => g.parent === goal.name);
+      if (kids.length > 0) {
+        foot.createSpan({ cls: "lp-cycle-goal-chip", text: `子 ${kids.length}` });
       }
-      const select = line2.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
-      GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
-      select.value = goal.status;
-      select.onchange = async () => {
-        await this.service.setGoalFields(goal.file, { status: select.value });
-        await this.afterWrite();
-      };
-      const more = line2.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-tree-add", attr: { "aria-label": "子の追加・親の変更" } });
-      setIcon(more, "more-horizontal");
-      more.onclick = (event) => {
-        const menu = new Menu();
-        if (goal.kind !== "小目標") {
-          menu.addItem((item) =>
-            item
-              .setTitle("子の目標を追加")
-              .setIcon("plus")
-              .onClick(() => {
-                if (this.addingChildOf !== goal.name) {
-                  this.childDraft = { name: "", kind: childKinds(goal.kind)[0] ?? "小目標", week: "this" };
-                }
-                this.addingChildOf = goal.name;
-                this.treeOpen.set(goal.name, true);
-                void this.render();
-              })
-          );
-        }
-        menu.addItem((item) =>
-          item
-            .setTitle("親を変える")
-            .setIcon("git-fork")
-            .onClick(() => this.changeParent(goal, all))
-        );
-        menu.addItem((item) =>
-          item
-            .setTitle("編集")
-            .setIcon("pencil")
-            .onClick(() => this.editGoal(goal, all))
-        );
-        menu.addItem((item) =>
-          item
-            .setTitle("md を開く")
-            .setIcon("file-text")
-            .onClick(() => void this.openFile(goal.file))
-        );
-        menu.showAtMouseEvent(event);
-      };
+      const weekly = kids.filter((g) => g.kind === "小目標" && g.week === thisWeek && g.status === "進行中").length;
+      if (weekly > 0) {
+        foot.createSpan({ cls: "lp-cycle-goal-chip is-accent", text: `今週の小目標 ${weekly}` });
+      }
+      if (foot.childElementCount === 0) {
+        foot.remove();
+      }
 
       if (this.addingChildOf === goal.name) {
-        this.renderAddChild(wrap, goal, depth + 1);
+        this.renderAddChild(item, goal);
       }
-      if (open) {
-        node.children.forEach((child) => renderNode(child, depth + 1, goal.name));
+      if (open && node.children.length > 0) {
+        const children = item.createDiv({ cls: `lp-cycle-tree-children${depth >= MAX_INDENT ? " is-flat" : ""}` });
+        node.children.forEach((child) => renderNode(child, children, depth + 1, goal.name));
       }
     };
-    tree.forEach((node) => renderNode(node, 0, ""));
+    tree.forEach((node) => renderNode(node, wrap, 0, ""));
+  }
+
+  /** 状態をタップで変えるピル。 */
+  private statusPill(parent: HTMLElement, goal: GoalRecord): void {
+    const pill = parent.createEl("button", {
+      cls: `lp-cycle-status-pill is-${statusKey(goal.status)}`,
+      text: goal.status,
+      attr: { "aria-label": `状態：${goal.status}（タップで変える）` },
+    });
+    pill.onclick = (event) => {
+      const menu = new Menu();
+      GOAL_STATUSES.forEach((s) =>
+        menu.addItem((item) =>
+          item
+            .setTitle(s)
+            .setChecked(s === goal.status)
+            .onClick(async () => {
+              if (s !== goal.status) {
+                await this.service.setGoalFields(goal.file, { status: s });
+                await this.afterWrite();
+              }
+            })
+        )
+      );
+      menu.showAtMouseEvent(event);
+    };
+  }
+
+  /** 目標の ⋯ メニュー。 */
+  private goalMenu(event: MouseEvent, goal: GoalRecord, all: GoalRecord[]): void {
+    const menu = new Menu();
+    menu.addItem((item) => item.setTitle("編集").setIcon("pencil").onClick(() => this.editGoal(goal, all)));
+    if (goal.kind !== "小目標") {
+      menu.addItem((item) =>
+        item
+          .setTitle("子の目標を追加")
+          .setIcon("plus")
+          .onClick(async () => {
+            if (this.addingChildOf !== goal.name) {
+              // 書きかけの名前は引き継ぐ（消さない）。種類は新しい親に合わせる
+              this.childDraft = { ...this.childDraft, kind: childKinds(goal.kind)[0] ?? "小目標", week: "this" };
+            }
+            this.addingChildOf = goal.name;
+            this.treeOpen.set(goal.name, true);
+            // 入力欄は階層表示に出すので、状態ボードからなら階層へ切り替える
+            if (this.plugin.settings.goalsView !== "tree") {
+              this.plugin.settings.goalsView = "tree";
+              await this.plugin.saveSettings();
+            }
+            void this.render();
+          })
+      );
+      menu.addItem((item) =>
+        item
+          .setTitle("AI でブレイクダウン")
+          .setIcon("sparkles")
+          .onClick(() => void this.copyPrompt(`「${goal.name}」をブレイクダウンしよう`))
+      );
+    }
+    menu.addItem((item) => item.setTitle("親を変える").setIcon("git-fork").onClick(() => this.changeParent(goal, all)));
+    menu.addItem((item) => item.setTitle("md を開く").setIcon("file-text").onClick(() => void this.openFile(goal.file)));
+    menu.showAtMouseEvent(event);
+  }
+
+  /** Claude Code / Codex に貼る頼み方をコピーする。 */
+  private async copyPrompt(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      new Notice(`「${text}」をコピーしました。Claude Code か Codex に貼ってください`, 6000);
+    } catch {
+      new Notice(`Claude Code か Codex に「${text}」と話しかけてください`, 8000);
+    }
   }
 
   /** 子の目標を作る入力行。名前を入れて「作る」を押したときにファイルを作る。 */
-  private renderAddChild(wrap: HTMLElement, parentGoal: GoalRecord, depth: number): void {
-    const form = wrap.createDiv({ cls: `lp-cycle-tree-row lp-cycle-tree-form` });
-    form.style.setProperty("--lp-depth", String(Math.min(depth, 4)));
+  private renderAddChild(wrap: HTMLElement, parentGoal: GoalRecord | null): void {
+    const form = wrap.createDiv({ cls: `lp-cycle-tree-form${parentGoal ? " is-child" : ""}` });
     const draft = this.childDraft;
-    const input = form.createEl("input", { type: "text", attr: { placeholder: `「${parentGoal.name}」の子の目標` } });
+    const input = form.createEl("input", {
+      type: "text",
+      attr: { placeholder: parentGoal ? `「${parentGoal.name}」の子の目標` : "新しい目標（例：健康で長く楽しく生きる）" },
+    });
     input.value = draft.name;
     input.oninput = () => (draft.name = input.value);
-    const kinds = childKinds(parentGoal.kind);
+    const kinds = parentGoal ? childKinds(parentGoal.kind) : [...GOAL_KINDS];
     const row = form.createDiv({ cls: "lp-cycle-tree-meta" });
     const kind = row.createEl("select", { attr: { "aria-label": "種類" } });
     kinds.forEach((k) => kind.createEl("option", { value: k, text: k }));
@@ -1033,11 +1086,11 @@ export class CycleView extends ItemView {
         created = await this.service.createGoal({
           name,
           kind: kind.value,
-          parent: parentGoal.name,
-          // 小目標は今週の分として作る（今週タブに出る）
+          parent: parentGoal?.name ?? "",
+          // 小目標は今週か来週の分として作る（今週タブに出る）
           week: small ? (week.value === "next" ? shiftIsoWeek(isoWeek(new Date()), 1) : isoWeek(new Date())) : "",
           priority: null,
-          status: small ? "進行中" : "候補",
+          status: "進行中",
           origin: `g-${Date.now()}`,
         });
       } catch (error) {
@@ -1054,7 +1107,9 @@ export class CycleView extends ItemView {
       this.addingChildOf = null;
       this.childDraft = { name: "", kind: "", week: "this" };
       this.focusGoal = created.basename;
-      this.treeOpen.set(parentGoal.name, true);
+      if (parentGoal) {
+        this.treeOpen.set(parentGoal.name, true);
+      }
       await this.afterWrite();
     };
     ok.onclick = () => void submit();
@@ -1397,6 +1452,9 @@ export class CycleView extends ItemView {
     void this.render();
   }
 }
+
+/** 「＋ 目標を追加」（親なし）の入力を出しているとき addingChildOf に入れる印。 */
+const ROOT = "\u0000root";
 
 function dueText(left: number): string {
   if (left < 0) {
