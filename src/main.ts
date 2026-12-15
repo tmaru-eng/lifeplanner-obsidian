@@ -20,6 +20,7 @@ import {
   DASHBOARD_VIEW_TYPE,
   MISSION_VIEW_TYPE,
   CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
@@ -32,9 +33,10 @@ const CYCLE_VIEW_TYPES = [
   CYCLE_WEEK_VIEW_TYPE,
   CYCLE_GOALS_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
+  CYCLE_MISSION_VIEW_TYPE,
 ];
 import { CycleView } from "./ui/cycle_view";
-import { CYCLE_NAV_GROUP, NavTarget, navTargetKey, normalizeNavLayout } from "./ui/navigation";
+import { CYCLE_NAV_GROUP, NavTarget, buildDefaultNavLayout, navTargetKey, normalizeNavLayout } from "./ui/navigation";
 import {
   DEFAULT_TEMPLATE_IDS,
   CustomTemplateDefinition,
@@ -96,6 +98,7 @@ export default class LifePlannerPlugin extends Plugin {
     this.registerView(CYCLE_WEEK_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "week"));
     this.registerView(CYCLE_GOALS_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "goals"));
     this.registerView(CYCLE_REVIEW_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "review"));
+    this.registerView(CYCLE_MISSION_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "mission"));
     this.addCommand({
       id: "open-cycle-today",
       name: "サイクル：今日を開く",
@@ -306,6 +309,18 @@ export default class LifePlannerPlugin extends Plugin {
       merged.templateOrder = [...filtered, ...missing];
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
+    const NAV_VERSION = 3;
+    const savedVersion = data?.navVersion ?? ((data as { navV2?: boolean } | undefined)?.navV2 ? 2 : 0);
+    if (savedVersion < NAV_VERSION) {
+      // ナビを1段（今日・今週・振り返り・目標＋…）に作り直す。最初の並びは navLayoutBackup に残す
+      merged.navLayoutBackup = data?.navLayoutBackup ?? merged.navLayout;
+      merged.navLayout = buildDefaultNavLayout();
+      merged.navVersion = NAV_VERSION;
+      merged.cycleNavAdded = true;
+      this.settings = merged;
+      await this.saveSettings();
+      return;
+    }
     if (!data?.cycleNavAdded) {
       // 保存済みのナビにもサイクルを出す（1回だけ。あとで消した人には戻さない）
       const hasCycle = merged.navLayout.some((group) =>
