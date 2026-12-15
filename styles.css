@@ -3715,3 +3715,11 @@ button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green)
 }
 /* どの幅でも：浮かぶフォームが画面からはみ出さない */
 .lifeplanner-goals-form { min-width: min(320px, 90vw); max-width: 90vw; }
+
+/* 演習はふだんたたんでおく（2026-12-16） */
+.lp-ex-card > summary.lp-ex-card-head { cursor: pointer; list-style: none; min-height: 32px; align-items: center; }
+.lp-ex-card > summary.lp-ex-card-head::-webkit-details-marker { display: none; }
+.lp-ex-card > summary.lp-ex-card-head::before { content: "▸"; color: var(--text-faint); }
+.lp-ex-card[open] > summary.lp-ex-card-head::before { content: "▾"; }
+.lp-ex-card:not([open]) { gap: 0; }
+.lp-ex-card-flow { line-height: 1.5; }
