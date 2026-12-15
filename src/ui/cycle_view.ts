@@ -1,4 +1,4 @@
-import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
+import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Notice, TAbstractFile, TFile, TFolder, WorkspaceLeaf, debounce, normalizePath, setIcon } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import {
   GOAL_KINDS,
@@ -33,6 +33,9 @@ import {
 } from "../services/foundation_doc";
 import { renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
+import { EXERCISES, filledCount, readExerciseSections } from "../services/exercise_doc";
+import { parseReviewDoc, partTone } from "../services/review_doc";
+import { ExerciseModal } from "./exercise_modal";
 import {
   CYCLE_GOALS_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
@@ -605,7 +608,7 @@ export class CycleView extends ItemView {
   }
 
   private subGoalCard(parent: HTMLElement, goal: GoalRecord, tasks: DailyRecord["tasks"]): void {
-    const card = parent.createDiv({ cls: "lp-cycle-card lp-cycle-goal" });
+    const card = parent.createDiv({ cls: "lp-cycle-card lp-cycle-goal lp-cycle-subgoal" });
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     const title = head.createEl("a", { cls: "lp-cycle-card-title lp-cycle-link", text: goal.name });
     title.onclick = () => void this.openFile(goal.file);
@@ -1205,6 +1208,7 @@ export class CycleView extends ItemView {
       cell.createDiv({ cls: "lp-cycle-muted", text: `${stats.done}/${stats.planned}${care ? ` ・ ケア${care}日` : ""}` });
     }
 
+    // 振り返りを始める（Claude Code / Codex と話す）
     const slot = reviewSlot(new Date());
     const thisReview = await this.service.readMonthDoc("reviews", slot.month);
     const done1on1 = this.service.hasSectionFor(thisReview.content, isoWeek(new Date()));
@@ -1213,34 +1217,109 @@ export class CycleView extends ItemView {
       cls: "lp-cycle-card-title",
       text: done1on1 ? `今週（${isoWeek(new Date())}）の1on1は記録済み` : `今週（${isoWeek(new Date())}）の1on1はまだです`,
     });
-    if (!done1on1) {
-      call.createDiv({ cls: "lp-cycle-muted", text: "Claude Code に「1on1しよう」と話しかけると、メンタル → 目標 → KPT の順に聞いてくれます。" });
-      const copy = call.createEl("button", { text: "「1on1しよう」をコピー", cls: "mod-cta" });
-      copy.onclick = async () => {
-        await navigator.clipboard.writeText("1on1しよう");
-        new Notice("コピーしました");
-      };
-    }
+    call.createDiv({
+      cls: "lp-cycle-muted",
+      text: "Claude Code か Codex に話しかけると、気持ち → 結果 → KPT の順に1つずつ聞いて md に残します。日曜20時には Claude から声をかけます。",
+    });
+    const starts = call.createDiv({ cls: "lp-rv-starts" });
+    const kinds: Array<[string, string, string]> = [
+      ["週", "1on1しよう", "20〜30分"],
+      ["月", "月の振り返りをしよう", "30〜40分"],
+      ["四半期", "四半期の振り返りをしよう", "40〜60分"],
+      ["年", "年の振り返りをしよう", "60〜90分"],
+    ];
+    kinds.forEach(([label, prompt, time], i) => {
+      const b = starts.createEl("button", { cls: `lp-rv-start${i === 0 && !done1on1 ? " mod-cta" : ""}` });
+      b.createDiv({ cls: "lp-rv-start-label", text: label });
+      b.createDiv({ cls: "lp-rv-start-time", text: time });
+      b.onclick = () => void this.copyPrompt(prompt);
+    });
 
-    const columns = parent.createDiv({ cls: "lp-cycle-review" });
-    for (const [folder, label] of [
-      ["reviews", "週次振り返り"],
-      ["feedback", "週次フィードバック"],
-    ] as const) {
-      const card = columns.createDiv({ cls: "lp-cycle-card lp-cycle-doc" });
-      const head = card.createDiv({ cls: "lp-cycle-card-head" });
-      head.createSpan({ cls: "lp-cycle-card-title", text: label });
-      const doc = await this.service.readMonthDoc(folder, this.month);
-      if (doc.file) {
-        const open = head.createEl("a", { cls: "lp-cycle-link", text: "開く" });
-        open.onclick = () => void this.openFile(doc.file as TFile);
-        const bodyEl = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
-        const content = doc.content.replace(/^#\s+.*\n/, "");
-        await MarkdownRenderer.render(this.app, content, bodyEl, doc.file.path, this);
-      } else {
-        card.createDiv({ cls: "lp-cycle-empty", text: "この月の記録はまだありません。" });
+    // 月・四半期・年の振り返り（あれば）
+    const longer: TFile[] = [];
+    for (const sub of ["月次", "四半期", "年次"]) {
+      const dir = this.app.vault.getAbstractFileByPath(normalizePath(`${this.plugin.settings.cycleDir}/振り返り/${sub}`));
+      if (dir instanceof TFolder) {
+        dir.children.forEach((f) => {
+          if (f instanceof TFile && f.extension === "md") longer.push(f);
+        });
       }
     }
+    if (longer.length > 0) {
+      const card = parent.createDiv({ cls: "lp-cycle-card" });
+      card.createDiv({ cls: "lp-cycle-card-title", text: "月・四半期・年の振り返り" });
+      const chips = card.createDiv({ cls: "lp-ex-chips" });
+      longer
+        .sort((a, b) => b.basename.localeCompare(a.basename))
+        .slice(0, 12)
+        .forEach((f) => {
+          const chip = chips.createEl("button", { cls: "lp-ex-chip is-filled", text: `${f.parent?.name ?? ""} ${f.basename}` });
+          chip.onclick = () => void this.openFile(f);
+        });
+    }
+
+    // その月の週ごとの記録（振り返りとフィードバックを週で並べる）
+    const reviews = await this.service.readMonthDoc("reviews", this.month);
+    const feedback = await this.service.readMonthDoc("feedback", this.month);
+    const rEntries = parseReviewDoc(reviews.content);
+    const fEntries = parseReviewDoc(feedback.content);
+    const head = parent.createDiv({ cls: "lp-rv-section-head" });
+    head.createSpan({ cls: "lp-cycle-card-title", text: "週ごとの記録" });
+    for (const [doc, label] of [
+      [reviews, "振り返りの md"],
+      [feedback, "フィードバックの md"],
+    ] as const) {
+      if (doc.file) {
+        const open = head.createEl("a", { cls: "lp-cycle-link", text: label });
+        open.onclick = () => void this.openFile(doc.file as TFile);
+      }
+    }
+    if (rEntries.length === 0 && fEntries.length === 0) {
+      parent.createDiv({ cls: "lp-cycle-card lp-cycle-empty", text: "この月の記録はまだありません。" });
+      return;
+    }
+    const weeks: string[] = [];
+    [...rEntries, ...fEntries].forEach((e) => {
+      const key = e.week ?? e.heading;
+      if (!weeks.includes(key)) weeks.push(key);
+    });
+    weeks.sort((a, b) => b.localeCompare(a));
+    for (const key of weeks) {
+      const rs = rEntries.filter((e) => (e.week ?? e.heading) === key);
+      const fs = fEntries.filter((e) => (e.week ?? e.heading) === key);
+      const r = rs[0];
+      const f = fs[0];
+      const card = parent.createDiv({ cls: "lp-cycle-card lp-rv-week" });
+      const title = card.createDiv({ cls: "lp-rv-week-head" });
+      title.createSpan({ cls: "lp-rv-week-title", text: (r?.heading ?? f?.heading ?? key).replace(/の振り返り|のフィードバック/, "") });
+      if (r?.week) title.createSpan({ cls: "lp-cycle-muted", text: r.week });
+      for (const r of rs) {
+        if (rs.length > 1) card.createDiv({ cls: "lp-cycle-muted", text: r.heading });
+        const filled = r.parts.filter((p) => p.body);
+        if (r.intro) await this.renderMd(card.createDiv({ cls: "lp-rv-intro" }), r.intro, reviews.file);
+        if (filled.length === 0 && !r.intro) {
+          card.createDiv({ cls: "lp-cycle-muted", text: "見出しだけで、まだ書かれていません" });
+        }
+        const grid = card.createDiv({ cls: "lp-rv-parts" });
+        for (const part of filled) {
+          const box = grid.createDiv({ cls: `lp-rv-part is-${partTone(part.title)}` });
+          box.createDiv({ cls: "lp-rv-part-title", text: part.title });
+          await this.renderMd(box.createDiv({ cls: "lp-rv-part-body" }), part.body, reviews.file);
+        }
+      }
+      for (const f of fs) {
+        const box = card.createEl("details", { cls: "lp-rv-feedback" });
+        box.open = true;
+        box.createEl("summary", { text: "Claude からのフィードバック" });
+        const text = [f.intro, ...f.parts.map((p) => `**${p.title}**\n\n${p.body}`)].filter(Boolean).join("\n\n");
+        await this.renderMd(box.createDiv({ cls: "lp-rv-part-body" }), text || "（まだありません）", feedback.file);
+      }
+    }
+  }
+
+  private async renderMd(el: HTMLElement, text: string, file: TFile | null): Promise<void> {
+    el.addClass("markdown-rendered");
+    await MarkdownRenderer.render(this.app, text, el, file?.path ?? "", this);
   }
 
   // ---------- ミッション（目標の上に置く） ----------
@@ -1336,6 +1415,35 @@ export class CycleView extends ItemView {
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
       await MarkdownRenderer.render(this.app, content, body, path, this);
     }
+    await this.renderExercises(strip);
+  }
+
+  /** 演習（価値観の洗い出しなど）。土台を書くための材料。 */
+  private async renderExercises(strip: HTMLElement): Promise<void> {
+    const path = this.exercisePath();
+    const file = this.app.vault.getAbstractFileByPath(path);
+    const sections = readExerciseSections(file instanceof TFile ? await this.app.vault.cachedRead(file) : "");
+    const card = strip.createDiv({ cls: "lp-cycle-mission-doc is-sub lp-ex-card" });
+    const head = card.createDiv({ cls: "lp-ex-card-head" });
+    head.createSpan({ cls: "lp-cycle-mission-label", text: "演習（価値観の洗い出し）" });
+    head.createSpan({ cls: "lp-ex-card-hint", text: "ミッション・価値観を書く材料" });
+    const chips = card.createDiv({ cls: "lp-ex-chips" });
+    EXERCISES.forEach((def) => {
+      const n = filledCount(def, sections.get(def.title) ?? "");
+      const total = def.kind === "questions" ? def.questions.length : null;
+      const chip = chips.createEl("button", { cls: `lp-ex-chip${n > 0 ? " is-filled" : ""}` });
+      chip.createSpan({ text: def.title });
+      chip.createSpan({ cls: "lp-ex-chip-count", text: total ? `${n}/${total}` : String(n) });
+      chip.onclick = () =>
+        new ExerciseModal(this.app, path, def.title, (changed) => {
+          if (changed) void this.render();
+        }).open();
+    });
+  }
+
+  private exercisePath(): string {
+    const dir = this.plugin.settings.storageDir.trim().replace(/^\/+|\/+$/g, "");
+    return dir ? `${dir}/LifePlanner - Exercises.md` : "LifePlanner - Exercises.md";
   }
 
   /** 閉じているときの要約。 */
