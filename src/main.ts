@@ -324,11 +324,13 @@ export default class LifePlannerPlugin extends Plugin {
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
     // 4：以前の画面を「…」から外し、記録（約束・心に残った言葉）だけにした（2026-12-16）
-    const NAV_VERSION = 4;
+    // 5：「…」の記録も外し、4つのタブだけにした（約束は今日、言葉は演習・記録へ。2026-12-16）
+    const NAV_VERSION = 5;
     const savedVersion = data?.navVersion ?? ((data as { navV2?: boolean } | undefined)?.navV2 ? 2 : 0);
     if (savedVersion < NAV_VERSION) {
       // ナビを作り直す。作り直す前の並びは navLayoutBackup に残す
-      merged.navLayoutBackup = merged.navLayout;
+      // 4 で以前の並び（以前の画面すべて）を残したので、それより後は上書きしない
+      merged.navLayoutBackup = savedVersion >= 4 && data?.navLayoutBackup ? data.navLayoutBackup : merged.navLayout;
       merged.navLayout = buildDefaultNavLayout();
       merged.navVersion = NAV_VERSION;
       merged.cycleNavAdded = true;
