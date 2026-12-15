@@ -81,9 +81,30 @@
   color: var(--text-muted);
 }
 
-.lifeplanner-nav .lifeplanner-nav-tab-primary.is-more::after {
-  content: " ▾";
-  font-size: 0.8em;
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-more {
+  font-size: 1.2em;
+  letter-spacing: 0.05em;
+  min-width: 44px;
+}
+
+/* 「…」から開いた画面：仮のタブ。下線は点線にして通常のタブと分ける */
+.lifeplanner-nav .lifeplanner-nav-tab-primary.is-extra.is-active {
+  border-bottom-style: dashed;
+}
+
+@container lpcycle (max-width: 420px) {
+  .lifeplanner-nav .lifeplanner-nav-tab-primary {
+    padding: 0 10px;
+    height: 44px;
+    font-size: 0.9em;
+  }
+}
+
+@media (max-width: 480px) {
+  .lifeplanner-nav .lifeplanner-nav-tab-primary {
+    padding: 0 10px;
+    height: 44px;
+  }
 }
 
 .lifeplanner-nav-groups {
@@ -2657,4 +2678,82 @@
 
 .lp-cycle-chip.is-solid {
   border-style: solid;
+}
+
+/* 目標の上のミッション */
+.lp-cycle-mission {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 0 14px;
+}
+
+.lp-cycle-mission-doc {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: var(--background-secondary);
+}
+
+.lp-cycle-mission-doc.is-main {
+  border-left: 3px solid var(--interactive-accent);
+}
+
+.lp-cycle-mission-doc.is-sub {
+  padding: 6px 14px;
+}
+
+.lp-cycle-mission-doc > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.lp-cycle-mission-doc > summary::-webkit-details-marker {
+  display: none;
+}
+
+.lp-cycle-mission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-cycle-mission-label {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.lp-cycle-mission-label::before {
+  content: "▸ ";
+  color: var(--text-faint);
+}
+
+.lp-cycle-mission-doc[open] .lp-cycle-mission-label::before {
+  content: "▾ ";
+}
+
+.lp-cycle-mission-first {
+  margin-top: 4px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.lp-cycle-mission-doc[open] .lp-cycle-mission-first {
+  display: none;
+}
+
+.lp-cycle-mission-doc .lp-cycle-markdown {
+  margin-top: 6px;
+  max-height: none;
+  overflow: visible;
+}
+
+.lp-cycle-mission-doc.is-sub:not([open]) {
+  display: inline-block;
+}
+
+.lp-cycle-mission:has(.is-sub) {
+  flex-direction: column;
 }

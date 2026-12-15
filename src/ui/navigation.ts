@@ -1,7 +1,6 @@
 import { Menu } from "obsidian";
 import {
   CYCLE_GOALS_VIEW_TYPE,
-  CYCLE_MISSION_VIEW_TYPE,
   CYCLE_REVIEW_VIEW_TYPE,
   CYCLE_TODAY_VIEW_TYPE,
   CYCLE_WEEK_VIEW_TYPE,
@@ -58,7 +57,6 @@ export const CYCLE_NAV_GROUP: NavGroup = {
     { label: "今週", viewType: CYCLE_WEEK_VIEW_TYPE },
     { label: "振り返り", viewType: CYCLE_REVIEW_VIEW_TYPE },
     { label: "目標", viewType: CYCLE_GOALS_VIEW_TYPE },
-    { label: "ミッション", viewType: CYCLE_MISSION_VIEW_TYPE },
   ],
 };
 
@@ -66,24 +64,24 @@ export const NAV_GROUPS: NavGroup[] = [
   CYCLE_NAV_GROUP,
   {
     id: "operations",
-    label: "計画・記録（以前の画面）",
+    label: "記録・ツール",
     items: [
       { label: "ダッシュボード", viewType: DASHBOARD_VIEW_TYPE },
-      { label: "週間計画", viewType: WEEKLY_PLAN_VIEW_TYPE },
       { label: "Inbox", viewType: INBOX_VIEW_TYPE },
+      { label: "週間計画（旧）", viewType: WEEKLY_PLAN_VIEW_TYPE },
       { label: "アクションプラン", viewType: GOAL_TASK_VIEW_TYPE },
       { label: "イシュー", viewType: ISSUES_VIEW_TYPE },
-      { label: "目標（Goals.md）", viewType: GOALS_VIEW_TYPE },
+      { label: "目標一覧（旧 Goals.md）", viewType: GOALS_VIEW_TYPE },
       { label: "約束", viewType: PROMISE_VIEW_TYPE },
     ],
   },
   {
     id: "foundation",
-    label: "内省（編集）",
+    label: "内容を編集",
     items: [
-      { label: "ミッション", viewType: MISSION_VIEW_TYPE },
-      { label: "価値観", viewType: VALUES_VIEW_TYPE },
-      { label: "Have/Do/Be", viewType: HAVE_DO_BE_VIEW_TYPE },
+      { label: "ミッションを編集", viewType: MISSION_VIEW_TYPE },
+      { label: "価値観を編集", viewType: VALUES_VIEW_TYPE },
+      { label: "Have/Do/Be を編集", viewType: HAVE_DO_BE_VIEW_TYPE },
       { label: "演習", viewType: EXERCISES_VIEW_TYPE },
     ],
   },
@@ -465,7 +463,7 @@ export function renderNavigation(
     addTab(activeChild.label, true, () => openChild(activeGroup, activeChild), "is-extra");
   }
   if (others.length > 0) {
-    const more = addTab("その他", false, () => undefined, "is-more");
+    const more = addTab("…", false, () => undefined, "is-more");
     more.setAttr("aria-haspopup", "menu");
     more.setAttr("aria-label", "その他の画面");
     more.addEventListener("click", (event) => {
@@ -484,7 +482,8 @@ export function renderNavigation(
           );
         });
       });
-      menu.showAtMouseEvent(event);
+      const rect = more.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.right, y: rect.bottom + 4, left: true }, more.doc);
     });
   }
 

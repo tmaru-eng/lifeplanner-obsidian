@@ -309,11 +309,13 @@ export default class LifePlannerPlugin extends Plugin {
       merged.templateOrder = [...filtered, ...missing];
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
-    if (!data?.navV2) {
-      // ナビを1段（メイン＋その他）に作り直す。前の並びは navLayoutBackup に残す（1回だけ）
-      merged.navLayoutBackup = merged.navLayout;
+    const NAV_VERSION = 3;
+    const savedVersion = data?.navVersion ?? ((data as { navV2?: boolean } | undefined)?.navV2 ? 2 : 0);
+    if (savedVersion < NAV_VERSION) {
+      // ナビを1段（今日・今週・振り返り・目標＋…）に作り直す。最初の並びは navLayoutBackup に残す
+      merged.navLayoutBackup = data?.navLayoutBackup ?? merged.navLayout;
       merged.navLayout = buildDefaultNavLayout();
-      merged.navV2 = true;
+      merged.navVersion = NAV_VERSION;
       merged.cycleNavAdded = true;
       this.settings = merged;
       await this.saveSettings();

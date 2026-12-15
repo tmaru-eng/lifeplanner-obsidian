@@ -59,6 +59,7 @@ const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
 export class CycleView extends ItemView {
   private plugin: LifePlannerPlugin;
   private mode: CycleMode;
+  private missionOpen = new Set<string>();
   private service: CycleService;
   private bodyEl: HTMLElement | null = null;
   private date = new Date();
@@ -151,10 +152,10 @@ export class CycleView extends ItemView {
         await this.renderToday(fragment);
       } else if (this.mode === "week") {
         await this.renderWeek(fragment);
-      } else if (this.mode === "goals") {
+      } else if (this.mode === "goals" || this.mode === "mission") {
+        // ミッションは目標の上に置く（長期で見直すものを1か所に）
         this.renderGoals(fragment);
-      } else if (this.mode === "mission") {
-        await this.renderMission(fragment);
+        await this.renderMissionStrip(fragment);
       } else {
         await this.renderReview(fragment);
       }
@@ -699,7 +700,14 @@ export class CycleView extends ItemView {
       h.createSpan({ cls: "lp-cycle-count", text: String(items.length) });
       const list = column.createDiv({ cls: "lp-cycle-column-list" });
       if (items.length === 0) {
-        list.createDiv({ cls: "lp-cycle-empty", text: "なし" });
+        const hasCandidates = goals.some((g) => g.status === "候補");
+        list.createDiv({
+          cls: "lp-cycle-empty",
+          text:
+            status === "進行中" && hasCandidates
+              ? "候補から1〜3個選び、右上の状態を「進行中」に"
+              : "なし",
+        });
       }
       items.forEach((goal) => {
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
@@ -809,35 +817,17 @@ export class CycleView extends ItemView {
     }
   }
 
-  // ---------- ミッション ----------
+  // ---------- ミッション（目標の上に置く） ----------
 
-  private async renderMission(parent: HTMLElement): Promise<void> {
-    const head = parent.createDiv({ cls: "lp-cycle-head" });
-    const text = head.createDiv({ cls: "lp-cycle-head-text" });
-    text.createDiv({ cls: "lp-cycle-title", text: "ミッション" });
-    text.createDiv({ cls: "lp-cycle-sub", text: "目標を決めるとき・週末の1on1で読み返す" });
-
-    // ミッション → 目標 のつながりを見せる
-    const goals = this.service
-      .listGoals()
-      .filter((g) => g.kind !== "小目標" && g.status === "進行中")
-      .sort((a, b) => goalLevel(a.kind) - goalLevel(b.kind));
-    const link = parent.createDiv({ cls: "lp-cycle-card lp-cycle-mission-goals" });
-    const lh = link.createDiv({ cls: "lp-cycle-card-head" });
-    lh.createSpan({ cls: "lp-cycle-card-title", text: "いま進めている目標" });
-    const toGoals = lh.createEl("a", { cls: "lp-cycle-link", text: "目標へ" });
-    toGoals.onclick = () => void this.plugin.navigateToTarget({ type: "view", viewType: CYCLE_GOALS_VIEW_TYPE }, this.leaf);
-    if (goals.length === 0) {
-      link.createDiv({ cls: "lp-cycle-muted", text: "まだありません。「目標」で候補から選ぶと、ここに出ます。" });
+  private async renderMissionStrip(parent: HTMLElement): Promise<void> {
+    const strip = createDiv({ cls: "lp-cycle-mission" });
+    // 見出しのすぐ下（ボードの上）へ差し込む
+    const head = parent.querySelector(".lp-cycle-head");
+    if (head?.nextSibling) {
+      parent.insertBefore(strip, head.nextSibling);
     } else {
-      const chips = link.createDiv({ cls: "lp-cycle-chips" });
-      goals.forEach((goal) => {
-        const chip = chips.createEl("button", { cls: "lp-cycle-chip is-solid", text: goal.name });
-        chip.setAttr("title", goal.kind);
-        chip.onclick = () => void this.openFile(goal.file);
-      });
+      parent.prepend(strip);
     }
-
     const sections: Array<[LifePlannerType, string, LifePlannerViewType]> = [
       ["Mission", "ミッション", MISSION_VIEW_TYPE],
       ["Values", "価値観", VALUES_VIEW_TYPE],
@@ -846,30 +836,47 @@ export class CycleView extends ItemView {
     for (const [type, label, viewType] of sections) {
       const path = resolveLifePlannerPath(type, this.plugin.settings.storageDir);
       const file = this.app.vault.getAbstractFileByPath(path);
-      const card = parent.createEl("details", { cls: "lp-cycle-card lp-cycle-doc lp-cycle-mission-doc" });
-      if (type === "Mission") {
+      const content =
+        file instanceof TFile
+          ? (await this.app.vault.cachedRead(file))
+              .replace(/^---\n[\s\S]*?\n---\n/, "")
+              .replace(/^\s*#\s+.*\n/, "")
+              .trim()
+          : "";
+      const empty = !content || /^-\s*$/.test(content);
+      const card = strip.createEl("details", { cls: `lp-cycle-mission-doc is-${type === "Mission" ? "main" : "sub"}` });
+      if (this.missionOpen.has(type)) {
         card.open = true;
       }
-      const summary = card.createEl("summary", { cls: "lp-cycle-card-head" });
-      summary.createSpan({ cls: "lp-cycle-card-title", text: label });
-      const edit = summary.createEl("a", { cls: "lp-cycle-link", text: "編集" });
+      card.addEventListener("toggle", () => {
+        if (card.open) {
+          this.missionOpen.add(type);
+        } else {
+          this.missionOpen.delete(type);
+        }
+      });
+      const summary = card.createEl("summary");
+      const titleRow = summary.createDiv({ cls: "lp-cycle-mission-row" });
+      titleRow.createSpan({ cls: "lp-cycle-mission-label", text: label });
+      const edit = titleRow.createEl("a", { cls: "lp-cycle-link", text: "編集" });
       edit.onclick = (event) => {
         event.preventDefault();
+        event.stopPropagation();
         const templateId = BUILTIN_TEMPLATE_BY_VIEW.get(viewType);
         void this.plugin.navigateToTarget(
           templateId ? { type: "template", templateId } : { type: "view", viewType },
           this.leaf
         );
       };
-      const content =
-        file instanceof TFile
-          ? (await this.app.vault.cachedRead(file)).replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^\s*#\s+.*\n/, "").trim()
-          : "";
-      if (!content || /^-\s*$/.test(content)) {
-        card.createDiv({
-          cls: "lp-cycle-empty",
-          text: file ? "まだ書かれていません。「編集」から書けます。" : `${path} がありません。設定の保存先を確かめてください。`,
-        });
+      if (type === "Mission") {
+        // 閉じていても1行目は見える
+        const first = empty ? "まだ書かれていません。「編集」から書けます。" : content.split("\n")[0].replace(/^[-*]\s*/, "");
+        summary.createDiv({ cls: "lp-cycle-mission-first", text: first });
+      }
+      if (empty) {
+        if (type !== "Mission") {
+          card.createDiv({ cls: "lp-cycle-empty", text: file ? "まだ書かれていません。" : `${path} がありません。` });
+        }
         continue;
       }
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
