@@ -3723,3 +3723,25 @@ button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green)
 .lp-ex-card[open] > summary.lp-ex-card-head::before { content: "▾"; }
 .lp-ex-card:not([open]) { gap: 0; }
 .lp-ex-card-flow { line-height: 1.5; }
+
+/* ===== スマホでは横幅を固定する（2026-12-16 本人の希望）=====
+   はみ出す部品があっても画面が横に動かないよう、LifePlanner の画面は縦にだけスクロールさせる。 */
+@media (max-width: 700px) {
+  .workspace-leaf-content[data-type^="lifeplanner-"] > .view-content {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+    touch-action: pan-y;
+  }
+  .workspace-leaf-content[data-type^="lifeplanner-"] .view-content :is(img, table, pre, input, textarea, select, video, iframe) {
+    max-width: 100%;
+  }
+  .workspace-leaf-content[data-type^="lifeplanner-"] .view-content {
+    overflow-wrap: anywhere;
+  }
+  .lp-ex-modal,
+  .lp-ex-modal .modal-content {
+    overflow-x: hidden;
+    touch-action: pan-y;
+    max-width: 100vw;
+  }
+}
