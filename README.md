@@ -14,8 +14,10 @@ Claude Code も同じ md を読み書きします（朝の登録・夜のリス�
 
 ## URL で開く（iPhone のウィジェット用）
 
-`obsidian://lifeplanner?view=today`（`week` / `review` / `goals` も可）で、そのタブを開く。
+`obsidian://lifeplanner?vault=<vault 名>&view=today`（`week` / `review` / `goals` も可）で、そのタブを開く。
+`vault=` を省くと最後に開いた vault で開くので、vault が複数あると「認識できない URI」になることがある。必ず付ける。
 iPhone では、ショートカット App で「URL を開く」にこの URL を入れたショートカットを作り、ホーム画面にショートカットのウィジェットを置く。
+プラグインを更新した直後は、Obsidian アプリを一度終了してから開き直す（新しい main.js を読み込むため）。
 
 ## 設定
 
