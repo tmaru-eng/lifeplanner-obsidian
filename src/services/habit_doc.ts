@@ -111,3 +111,58 @@ export function ensureHabitTable(content: string, titles: string[]): string {
   }
   return `${content.replace(/\s*$/, "")}\n\n${block}`;
 }
+
+function rowTitle(line: string): string {
+  return (splitRow(line)[0] ?? "").replace(/\\\|/g, "|").trim();
+}
+
+/** 習慣を1つ足す（同じ名前があれば何もしない）。表が無ければ null。 */
+export function addHabitRow(content: string, title: string): string | null {
+  const lines = content.split("\n");
+  const range = tableRange(lines);
+  if (!range) return null;
+  const name = title.trim();
+  if (!name) return content;
+  for (let i = range.header + 2; i < range.end; i += 1) if (rowTitle(lines[i]) === name) return content;
+  const head = splitRow(lines[range.header]);
+  const row = `| ${name.replace(/\|/g, "\\|")} | ${head.slice(1).map(() => "[ ]").join(" | ")} |`;
+  // 名前もチェックも無い行だけ置き換える
+  const emptyAt = lines.findIndex(
+    (l, i) => i >= range.header + 2 && i < range.end && rowTitle(l) === "" && !/\[[xX]\]/.test(l)
+  );
+  if (emptyAt >= 0) lines[emptyAt] = row;
+  else lines.splice(range.end, 0, row);
+  return lines.join("\n");
+}
+
+/** 名前を変える（チェックは残す）。無ければ null。 */
+export function renameHabitRow(content: string, before: string, after: string): string | null {
+  const lines = content.split("\n");
+  const range = tableRange(lines);
+  if (!range) return null;
+  const name = after.trim();
+  // 同じ名前があると、チェックや削除がどちらの行か分からなくなるので変えない
+  if (!name) return null;
+  for (let i = range.header + 2; i < range.end; i += 1) if (rowTitle(lines[i]) === name) return null;
+  for (let i = range.header + 2; i < range.end; i += 1) {
+    if (rowTitle(lines[i]) !== before) continue;
+    const cells = splitRow(lines[i]);
+    cells[0] = after.trim().replace(/\|/g, "\\|");
+    lines[i] = `| ${cells.join(" | ")} |`;
+    return lines.join("\n");
+  }
+  return null;
+}
+
+/** 行を消す。無ければ null。 */
+export function removeHabitRow(content: string, title: string): string | null {
+  const lines = content.split("\n");
+  const range = tableRange(lines);
+  if (!range) return null;
+  for (let i = range.header + 2; i < range.end; i += 1) {
+    if (rowTitle(lines[i]) !== title) continue;
+    lines.splice(i, 1);
+    return lines.join("\n");
+  }
+  return null;
+}

@@ -3745,3 +3745,55 @@ button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green)
     max-width: 100vw;
   }
 }
+
+/* ===== 今週：今月のテーマ・役割・習慣の編集（2026-12-16） ===== */
+.lp-theme-card { display: flex; flex-direction: column; gap: 6px; }
+.lp-theme-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lp-theme-label { font-size: 0.8em; color: var(--text-muted); flex: none; }
+.lp-theme-row input { flex: 1 1 160px; min-width: 0; }
+button.lp-theme-text {
+  flex: 1 1 160px; min-width: 0; height: auto; min-height: 36px; padding: 6px 10px;
+  justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.4;
+  box-shadow: none; background: var(--background-secondary); border-radius: 10px; font-weight: 600;
+}
+button.lp-theme-text.is-empty { color: var(--text-faint); font-weight: normal; }
+.lp-theme-roles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.85em; }
+button.lp-role-toggle { height: 30px; border-radius: 999px; box-shadow: none; font-size: 0.85em; }
+button.lp-role-toggle.is-on { background: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-primary)); }
+.lp-role-heading { grid-column: 1 / -1; font-size: 0.8em; color: var(--text-muted); font-weight: 600; margin-top: 4px; }
+button.lp-role-pill {
+  height: 24px; padding: 0 10px; border-radius: 999px; box-shadow: none; font-size: 0.75em;
+  background: color-mix(in srgb, var(--interactive-accent) 14%, var(--background-primary));
+}
+button.lp-role-pill.is-empty { background: var(--background-secondary); color: var(--text-faint); }
+.lp-habit-edit-list { display: flex; flex-direction: column; gap: 6px; }
+.lp-habit-edit-row { display: flex; gap: 6px; align-items: center; }
+.lp-habit-edit-row input { flex: 1 1 auto; min-width: 0; }
+button.lp-habit-del { flex: none; width: 40px; height: 40px; padding: 0; box-shadow: none; color: var(--text-muted); }
+
+/* ===== 月のカレンダー（今日タブ） ===== */
+.lp-cal-summary { cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.lp-cal-nav { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
+.lp-cal-nav button { width: 40px; height: 36px; padding: 0; box-shadow: none; }
+.lp-cal-title { font-weight: 600; }
+.lp-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.lp-cal-head { text-align: center; font-size: 0.75em; color: var(--text-muted); }
+button.lp-cal-day {
+  height: 48px; padding: 4px 0; min-width: 0; flex-direction: column; justify-content: flex-start; gap: 3px;
+  box-shadow: none; background: var(--background-secondary); border-radius: 10px;
+}
+button.lp-cal-day.is-today .lp-cal-num { color: var(--interactive-accent); font-weight: 700; }
+button.lp-cal-day.is-selected { outline: 2px solid var(--interactive-accent); }
+button.lp-cal-day.is-care { background: color-mix(in srgb, var(--color-purple) 12%, var(--background-secondary)); }
+.lp-cal-num { font-size: 0.85em; line-height: 1; }
+.lp-cal-marks { display: flex; gap: 3px; justify-content: center; min-height: 8px; }
+.lp-cal-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lp-low); flex: none; }
+.lp-cal-dot.is-good { background: var(--lp-good); }
+.lp-cal-dot.is-mid { background: var(--lp-mid); }
+.lp-cal-dot.is-none { background: var(--text-faint); }
+.lp-cal-dot.is-habit { background: color-mix(in srgb, var(--color-green) 45%, transparent); border-radius: 2px; }
+.lp-cal-dot.is-habit.is-full { background: var(--color-green); }
+.lp-cal-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.75em; color: var(--text-muted); margin-top: 6px; }
+.lp-ex-card-sub { margin-top: 4px; }
+.lp-ex-chip.is-record { background: var(--background-secondary); }
+.lp-ex-chip.is-add { color: var(--text-muted); }

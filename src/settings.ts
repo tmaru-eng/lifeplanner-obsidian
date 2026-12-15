@@ -58,6 +58,8 @@ export interface LifePlannerSettings {
   navLayout: NavLayout;
   dashboardSections: LifePlannerViewType[];
   showDashboardCalendar: boolean;
+  /** 小目標に役割（夫・会社員など、週間共有の役割）を付けて、今週タブで役割ごとに分ける */
+  useRoles: boolean;
 }
 
 export type CustomExerciseKind = "pairs" | "qa" | "list";
@@ -96,6 +98,7 @@ export const DEFAULT_SETTINGS: LifePlannerSettings = {
   navLayout: buildDefaultNavLayout(),
   dashboardSections: DEFAULT_DASHBOARD_SECTIONS,
   showDashboardCalendar: true,
+  useRoles: false,
 };
 
 export class LifePlannerSettingTab extends PluginSettingTab {
@@ -191,6 +194,17 @@ export class LifePlannerSettingTab extends PluginSettingTab {
         dropdown.setValue(this.plugin.settings.actionPlanMinLevel);
         dropdown.onChange(async (value) => {
           this.plugin.settings.actionPlanMinLevel = value;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("役割を使う")
+      .setDesc("小目標に役割（週間共有の「役割と重点タスク」）を付け、今週タブで役割ごとに分けて出します。")
+      .addToggle((toggle) => {
+        toggle.setValue(this.plugin.settings.useRoles);
+        toggle.onChange(async (value) => {
+          this.plugin.settings.useRoles = value;
           await this.plugin.saveSettings();
         });
       });
