@@ -3555,3 +3555,38 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   -webkit-overflow-scrolling: touch;
   padding: 2px 2px 24px;
 }
+
+/* ===== 演習のタブ：横にスライドさせず、ほかの画面のチップと同じく折り返す（2026-12-16） ===== */
+.lp-ex-tabs,
+.lifeplanner-exercises-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 6px;
+  padding: 8px 0;
+}
+.lifeplanner-exercises-tabs {
+  border-top: none;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.lp-ex-tab,
+.lifeplanner-exercises-tab {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: none;
+  box-shadow: none;
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+  font-size: 0.88em;
+  white-space: nowrap;
+}
+.lp-ex-tab.is-active,
+.lifeplanner-exercises-tab.is-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.lifeplanner-exercises-tabs-row {
+  align-items: flex-start;
+}

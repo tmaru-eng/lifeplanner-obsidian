@@ -182,7 +182,6 @@ export class ExerciseModal extends Modal {
         this.current = e.title;
         void this.draw();
       };
-      if (e.title === def.title) window.setTimeout(() => tab.scrollIntoView({ inline: "center", block: "nearest" }), 0);
     });
 
     const scroll = contentEl.createDiv({ cls: "lp-ex-scroll" });
