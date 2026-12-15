@@ -593,12 +593,16 @@
   min-width: 0;
 }
 
-.lp-cycle-column.is-active {
-  border-top: 3px solid var(--interactive-accent);
+/* 色の決まり：左の帯は「いまやること」の呼びかけカードだけ（1on1）。
+   列やミッションには帯を付けず、列の状態は件数バッジの色で示す。 */
+.lp-cycle-column.is-active .lp-cycle-column-head .lp-cycle-count {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
-.lp-cycle-column.is-done {
-  border-top: 3px solid var(--lp-good);
+.lp-cycle-column.is-done .lp-cycle-column-head .lp-cycle-count {
+  background: var(--lp-good);
+  color: var(--text-on-accent);
 }
 
 .lp-cycle-column-head {
@@ -1114,12 +1118,8 @@
   background: var(--background-secondary);
 }
 
-.lp-cycle-mission-doc.is-main {
-  border-left: 3px solid var(--interactive-accent);
-}
-
 .lp-cycle-mission-doc.is-sub {
-  padding: 6px 14px;
+  padding: 10px 14px;
 }
 
 .lp-cycle-mission-doc > summary {
@@ -1167,10 +1167,6 @@
   margin-top: 6px;
   max-height: none;
   overflow: visible;
-}
-
-.lp-cycle-mission-doc.is-sub:not([open]) {
-  display: inline-block;
 }
 
 .lp-cycle-mission:has(.is-sub) {
