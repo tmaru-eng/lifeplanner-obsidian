@@ -1189,13 +1189,13 @@
 
 .lp-cycle-fd-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px;
+  grid-template-columns: 22px minmax(0, 1fr) 32px;
   gap: 6px;
   align-items: start;
 }
 
 .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row {
-  grid-template-columns: minmax(90px, 0.35fr) minmax(0, 1fr) 32px;
+  grid-template-columns: 22px minmax(90px, 0.35fr) minmax(0, 1fr) 32px;
 }
 
 .lp-cycle-fd-text,
@@ -1232,13 +1232,22 @@
 
 @container lpcycle (max-width: 520px) {
   .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row {
-    grid-template-columns: minmax(0, 1fr) 32px;
+    grid-template-columns: 22px minmax(0, 1fr) 32px;
+  }
+  .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row > .lp-drag-handle {
+    grid-column: 1;
+    grid-row: 1 / span 2;
   }
   .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row > :nth-child(2) {
-    grid-column: 1;
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
   }
   .lp-cycle-fd.is-cols-2 .lp-cycle-fd-row > .lp-cycle-fd-del {
-    grid-column: 2;
+    grid-column: 3;
     grid-row: 1;
   }
 }
@@ -1359,4 +1368,101 @@
 .lp-cycle-tree-form select.is-hidden { display: none; }
 .lp-cycle-tree-row.is-new {
   box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+/* ドラッグ */
+.lp-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  min-height: 28px;
+  color: var(--text-faint);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  flex: 0 0 auto;
+}
+.lp-drag-handle svg { width: 16px; height: 16px; }
+.lp-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  pointer-events: none;
+  opacity: 0.9;
+  box-shadow: var(--shadow-l);
+  border-radius: 10px;
+}
+.is-dragging { opacity: 0.35; }
+body.lp-is-dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+.lp-cycle-tree-row.is-drop-target,
+.lp-cycle-column.is-drop-target,
+.lp-cycle-tree-root.is-drop-target {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+.lp-cycle-fd-row.is-drop-before { box-shadow: 0 -2px 0 var(--interactive-accent); }
+.lp-cycle-fd-row.is-drop-after { box-shadow: 0 2px 0 var(--interactive-accent); }
+.lp-cycle-tree-root {
+  display: none;
+  padding: 10px;
+  border: 1px dashed var(--background-modifier-border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 0.85em;
+}
+body.lp-is-dragging .lp-cycle-tree-root { display: block; }
+.lp-cycle-tree-line .lp-drag-handle { margin-left: -4px; }
+
+/* 目標の編集画面 */
+.lp-goal-editor .modal-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lp-goal-editor-name {
+  width: 100%;
+  font-size: 1.1em;
+  font-weight: 600;
+}
+.lp-goal-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.lp-goal-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lp-goal-editor-field.is-wide { grid-column: 1 / -1; }
+.lp-goal-editor-field.is-hidden { display: none; }
+.lp-goal-editor-field select,
+.lp-goal-editor-field input[type="date"] { width: 100%; }
+.lp-goal-editor-label {
+  font-size: 0.8em;
+  color: var(--text-muted);
+}
+.lp-goal-editor-status { flex-wrap: wrap; align-self: stretch; }
+.lp-goal-editor-status button { flex: 1 1 auto; }
+.lp-goal-editor-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lp-goal-editor-sections textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.5;
+}
+.lp-goal-editor-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }

@@ -1,3 +1,4 @@
+import { renameHeading } from "./goal_doc";
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import {
   CycleTask,
@@ -126,6 +127,75 @@ export class CycleService {
         });
       })
     );
+  }
+
+  /** 目標の md 全体を書き換える（frontmatter の書き込みと同じ列に並べる）。 */
+  async processGoal(file: TFile, fn: (content: string) => string): Promise<void> {
+    await queued(file.path, () => this.app.vault.process(file, fn));
+  }
+
+  /** 目標の名前（ファイル名と「# 名前」）を変える。リンク（子の parent）は Obsidian が直す。 */
+  async renameGoal(file: TFile, newName: string): Promise<TFile> {
+    const name = safeFileName(newName);
+    if (!name) {
+      throw new Error("名前が空です");
+    }
+    if (isConflictCopy(name)) {
+      throw new Error("名前の最後を「 2」のような数字にしないでください（同期の衝突ファイルと区別できないため）");
+    }
+    if (name === file.basename) {
+      return file;
+    }
+    const path = this.path("goals", name);
+    if (this.app.vault.getAbstractFileByPath(path)) {
+      throw new Error(`同じ名前の目標があります：${name}`);
+    }
+    const oldName = file.basename;
+    const oldPath = file.path;
+    await queued(oldPath, () => this.app.fileManager.renameFile(file, path));
+    await queued(file.path, () => this.app.vault.process(file, (c) => renameHeading(c, name)));
+    await this.repairRename(oldName, name);
+    return file;
+  }
+
+  /** 改名のあと、子の parent と日次タスクのリンクを新しい名前に直す。何度呼んでもよい。 */
+  async repairRename(oldName: string, name: string): Promise<void> {
+    // 子の parent と日次タスクのリンクは名前でたどるので、Obsidian のリンク更新が切れていても必ず直す
+    // 途中で失敗しても残りは続け、直せなかったものを知らせる
+    const failed: string[] = [];
+    for (const child of this.listGoals().filter((g) => g.parent === oldName)) {
+      // 書く直前に確かめ、まだ古い名前を指しているときだけ直す
+      await queued(child.file.path, () =>
+        this.app.fileManager.processFrontMatter(child.file, (fm: Record<string, unknown>) => {
+          if (linkTarget(fm.parent) === oldName) {
+            fm.parent = `[[${name}]]`;
+          }
+        })
+      ).catch(() => failed.push(child.name));
+    }
+    const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const link = new RegExp(`\\[\\[${escaped}(?=[\\]|#])`, "g");
+    for (const daily of this.filesIn("daily")) {
+      const text = await this.app.vault.cachedRead(daily);
+      if (link.test(text)) {
+        link.lastIndex = 0;
+        await queued(daily.path, () => this.app.vault.process(daily, (c) => c.replace(link, `[[${name}`))).catch(() =>
+          failed.push(daily.basename)
+        );
+      }
+      link.lastIndex = 0;
+    }
+    if (failed.length > 0) {
+      throw new Error(`名前は変えましたが、次の参照を直せませんでした（手で [[${oldName}]] を [[${name}]] に）：${failed.join("、")}`);
+    }
+  }
+
+  /** 書き込みが食い違ったとき、相手側の中身を _system/衝突/ に残す。 */
+  async saveConflict(label: string, text: string): Promise<TFile> {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const path = normalizePath(`${this.root}/_system/衝突/${safeFileName(label)}-${stamp}.md`);
+    await this.ensureFolder(path);
+    return this.app.vault.create(path, text);
   }
 
   /** 小目標の本文にあるタスク案。 */
