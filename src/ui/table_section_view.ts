@@ -1,4 +1,5 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
+import { fitColumn } from "./grid_columns";
 import type LifePlannerPlugin from "../main";
 import { MarkdownRepository } from "../services/markdown_repository";
 import { TableColumn, TableSectionService } from "../services/table_section_service";
@@ -111,18 +112,7 @@ export class TableSectionView extends ItemView {
     }
     this.tableEl.empty();
     const columnTemplate = this.columns
-      .map((column) => {
-        if (column.width) {
-          return column.width;
-        }
-        if (column.type === "checkbox") {
-          return "60px";
-        }
-        if (column.type === "select") {
-          return "120px";
-        }
-        return "minmax(160px, 1fr)";
-      })
+      .map((column) => fitColumn(column))
       .join(" ");
     const actionColumn = this.enableRowActions ? "36px" : "";
     this.tableEl.style.gridTemplateColumns = [columnTemplate, actionColumn].filter(Boolean).join(" ");

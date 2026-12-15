@@ -3660,3 +3660,58 @@ button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green)
   button.lp-habit-cell { width: 34px; height: 40px; }
   .lp-habit-name { white-space: normal; font-size: 0.82em; line-height: 1.25; }
 }
+
+/* ===== スマホでは横スクロールさせない（2026-12-16 本人の希望）=====
+   横に流れるタブ・表は、折り返すか幅に収める。 */
+@media (max-width: 700px) {
+  .lifeplanner-nav-children,
+  .lifeplanner-nav-tabs,
+  .lifeplanner-exercises-tabs,
+  .lp-ex-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  /* 1段目のタブは折り返さず、幅に合わせて縮める（長い名前は「…」で切る） */
+  .lifeplanner-nav-primary { overflow-x: visible; }
+  .lifeplanner-nav .lifeplanner-nav-tab-primary {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lifeplanner-nav .lifeplanner-nav-tab-primary.is-more { flex: none; min-width: 40px; padding: 0 6px; }
+  .lifeplanner-nav-child,
+  .lifeplanner-nav-tab,
+  .lifeplanner-exercises-tab {
+    white-space: normal;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .lifeplanner-routine-table,
+  .lifeplanner-table-grid {
+    overflow-x: visible;
+  }
+  .lifeplanner-table-header { white-space: normal; font-size: 0.82em; }
+  .lifeplanner-table-cell { padding: 2px; min-width: 0; }
+  .lifeplanner-table-cell input,
+  .lifeplanner-table-cell select,
+  .lifeplanner-table-cell textarea { min-width: 0; max-width: 100%; }
+}
+@media (max-width: 700px) {
+  /* md を表示した部分の表・コードも画面の幅で折り返す */
+  [class*="lp-cycle"] table,
+  [class*="lp-rv"] table,
+  .lifeplanner-view table {
+    table-layout: fixed;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+  [class*="lp-cycle"] pre,
+  [class*="lp-rv"] pre,
+  .lifeplanner-view pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .lifeplanner-inbox-panel select { min-width: 0; max-width: 100%; }
+}
+/* どの幅でも：浮かぶフォームが画面からはみ出さない */
+.lifeplanner-goals-form { min-width: min(320px, 90vw); max-width: 90vw; }
