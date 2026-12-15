@@ -1613,3 +1613,111 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   .lp-cycle-tree-head { gap: 6px; }
   .lp-cycle-tree-form.is-child { margin-left: 8px; }
 }
+
+/* ===== 土台（ミッション・価値観・Have/Do/Be）の表示 ===== */
+.lp-cycle-mission-first.is-empty { color: var(--text-faint); font-weight: 400; }
+.lp-cycle-mission-first.is-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 500;
+}
+.lp-fd-more { color: var(--text-muted); font-weight: 400; font-size: 0.85em; }
+.lp-fd-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.82em;
+  background: var(--background-modifier-hover);
+}
+.lp-fd-chip.is-value { background: color-mix(in srgb, var(--interactive-accent) 16%, transparent); }
+.lp-fd-chip.is-Have, .lp-fd-hdb-group.is-Have { --lp-hdb: var(--color-green); }
+.lp-fd-chip.is-Do, .lp-fd-hdb-group.is-Do { --lp-hdb: var(--color-blue); }
+.lp-fd-chip.is-Be, .lp-fd-hdb-group.is-Be { --lp-hdb: var(--color-purple); }
+.lp-fd-chip.is-none, .lp-fd-hdb-group.is-none { --lp-hdb: var(--text-faint); }
+.lp-fd-chip[class*="is-"]:not(.is-value) {
+  background: color-mix(in srgb, var(--lp-hdb) 18%, transparent);
+}
+
+.lp-fd-view { margin-top: 10px; }
+
+/* ミッション：番号つきの行 */
+.lp-fd-mission {
+  list-style: none;
+  counter-reset: lpm;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lp-fd-mission li {
+  counter-increment: lpm;
+  position: relative;
+  padding: 8px 10px 8px 40px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  line-height: 1.55;
+}
+.lp-fd-mission li::before {
+  content: counter(lpm);
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 0.75em;
+  font-weight: 700;
+  color: var(--text-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+}
+
+/* 価値観：カード */
+.lp-fd-view.is-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.lp-fd-value {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  border-left: 3px solid var(--interactive-accent);
+}
+.lp-fd-value-name { font-weight: 700; font-size: 1.02em; }
+.lp-fd-value-desc { margin-top: 4px; color: var(--text-muted); font-size: 0.9em; line-height: 1.55; }
+
+/* Have/Do/Be：種別ごと */
+.lp-fd-view.is-hdb {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px;
+}
+.lp-fd-hdb-group {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--background-primary);
+  border-top: 3px solid var(--lp-hdb);
+}
+.lp-fd-hdb-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.lp-fd-hdb-label { font-weight: 700; }
+.lp-fd-hdb-hint { color: var(--text-muted); font-size: 0.8em; flex: 1 1 auto; }
+.lp-fd-hdb-list { display: flex; flex-direction: column; gap: 4px; }
+.lp-fd-hdb-item {
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--lp-hdb) 50%, transparent);
+  line-height: 1.5;
+}
+
+.lp-fd-chip { height: auto; min-height: 24px; padding: 2px 10px; line-height: 1.4; max-width: 100%; }
+.lp-fd-value-desc, .lp-fd-hdb-item, .lp-fd-mission li { white-space: pre-wrap; overflow-wrap: anywhere; }
