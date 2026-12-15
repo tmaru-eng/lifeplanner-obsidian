@@ -22,6 +22,8 @@ import {
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import { GoalTreeNode, buildGoalTree, childKinds, descendantNames, filterGoalTree, kindLevel } from "../services/goal_tree";
 import { enableTapToBlur } from "./interaction";
+import { makeDraggable } from "./drag";
+import { GoalEditorModal } from "./goal_editor";
 import {
   FOUNDATION_COLUMNS,
   FoundationKind,
@@ -139,6 +141,11 @@ export class CycleView extends ItemView {
 
   private async render(): Promise<void> {
     if (!this.bodyEl) {
+      return;
+    }
+    // ドラッグ中に描き直すと動かしている行が消えるので、終わってからにする
+    if (document.body.hasClass("lp-is-dragging")) {
+      window.setTimeout(() => void this.render(), 300);
       return;
     }
     if (this.rendering) {
@@ -734,7 +741,7 @@ export class CycleView extends ItemView {
     const today = new Date();
     GOAL_STATUSES.forEach((status) => {
       const items = goals.filter((g) => g.status === status);
-      const column = board.createDiv({ cls: `lp-cycle-column is-${statusKey(status)}` });
+      const column = board.createDiv({ cls: `lp-cycle-column is-${statusKey(status)}`, attr: { "data-status": status } });
       if (status === "見送り" || status === "完了") {
         column.addClass("is-collapsed-mobile");
       }
@@ -757,9 +764,26 @@ export class CycleView extends ItemView {
         // どのカードも同じ3段（種類と状態／名前／期限と上位）にそろえる。値が無い欄も「なし」で出す
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
+        const grip = top.createSpan();
+        setIcon(grip, "grip-vertical");
+        // 列へドラッグすると状態が変わる
+        makeDraggable({
+          handle: grip,
+          source: card,
+          dropSelector: ".lp-cycle-column",
+          canDrop: (target) => target.dataset.status !== goal.status,
+          onDrop: async ({ target }) => {
+            const next = target?.dataset.status;
+            if (!next || next === goal.status) {
+              return;
+            }
+            await this.service.setGoalFields(goal.file, { status: next });
+            await this.afterWrite();
+          },
+        });
         top.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
         const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
-        title.onclick = () => void this.openFile(goal.file);
+        title.onclick = () => this.editGoal(goal, all);
         const meta = card.createDiv({ cls: "lp-cycle-goal-meta" });
         const left = daysUntil(goal.due, today);
         const closed = status === "完了" || status === "見送り";
@@ -801,6 +825,9 @@ export class CycleView extends ItemView {
   private renderGoalTree(parent: HTMLElement, all: GoalRecord[], matches: (g: GoalRecord) => boolean): void {
     const tree = filterGoalTree(buildGoalTree(all), matches);
     const wrap = parent.createDiv({ cls: "lp-cycle-tree" });
+    // ドラッグ中だけ出る「親なし」の落とし先
+    wrap.createDiv({ cls: "lp-cycle-tree-root", text: "ここに置くと親なし（いちばん上）", attr: { "data-goal": "" } });
+    const byName = new Map(all.map((g) => [g.name, g]));
     if (tree.length === 0) {
       wrap.createDiv({ cls: "lp-cycle-empty", text: "目標はまだありません。" });
       return;
@@ -833,7 +860,42 @@ export class CycleView extends ItemView {
         window.setTimeout(() => reveal(30), 0);
       }
 
+      row.dataset.goal = goal.name;
       const line1 = row.createDiv({ cls: "lp-cycle-tree-line" });
+      const grip = line1.createSpan();
+      setIcon(grip, "grip-vertical");
+      // ほかの目標の上に落とすと、その子になる（自分と子孫、同じか下の種類には落とせない）
+      const blocked = descendantNames(all, goal.name);
+      makeDraggable({
+        handle: grip,
+        source: row,
+        dropSelector: ".lp-cycle-tree-row[data-goal], .lp-cycle-tree-root",
+        canDrop: (target) => {
+          const name = target.dataset.goal ?? "";
+          if (name === "") {
+            return Boolean(goal.parent);
+          }
+          const t = byName.get(name);
+          return Boolean(t) && !blocked.has(name) && name !== goal.parent && kindLevel(t!.kind) < kindLevel(goal.kind);
+        },
+        onDrop: async ({ target }) => {
+          if (!target) {
+            return;
+          }
+          const name = target.dataset.goal ?? "";
+          await this.service.setGoalFields(goal.file, { parent: name ? `[[${name}]]` : null });
+          let cur = name;
+          const seen = new Set<string>();
+          while (cur && !seen.has(cur)) {
+            seen.add(cur);
+            this.treeOpen.set(cur, true);
+            cur = byName.get(cur)?.parent ?? "";
+          }
+          this.focusGoal = goal.name;
+          new Notice(name ? `「${goal.name}」を「${name}」の下へ` : `「${goal.name}」を親なしに`);
+          await this.afterWrite();
+        },
+      });
       const toggle = line1.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
       if (node.children.length > 0) {
         setIcon(toggle, open ? "chevron-down" : "chevron-right");
@@ -847,7 +909,7 @@ export class CycleView extends ItemView {
         toggle.disabled = true;
       }
       const name = line1.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
-      name.onclick = () => void this.openFile(goal.file);
+      name.onclick = () => this.editGoal(goal, all);
 
       const line2 = row.createDiv({ cls: "lp-cycle-tree-meta" });
       line2.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
@@ -902,6 +964,12 @@ export class CycleView extends ItemView {
             .setTitle("親を変える")
             .setIcon("git-fork")
             .onClick(() => this.changeParent(goal, all))
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("編集")
+            .setIcon("pencil")
+            .onClick(() => this.editGoal(goal, all))
         );
         menu.addItem((item) =>
           item
@@ -997,6 +1065,16 @@ export class CycleView extends ItemView {
       }
     };
     window.setTimeout(() => input.focus(), 0);
+  }
+
+  /** 目標の編集画面を開く。閉じたら描き直す。 */
+  private editGoal(goal: GoalRecord, all: GoalRecord[]): void {
+    new GoalEditorModal(this.app, this.service, goal, all, (changed) => {
+      if (changed) {
+        this.focusGoal = goal.file.basename;
+        void this.afterWrite();
+      }
+    }).open();
   }
 
   /** 親を選び直す。自分と子孫は候補に出さない（循環を作らない）。 */
@@ -1227,8 +1305,34 @@ export class CycleView extends ItemView {
       area.style.height = `${area.scrollHeight}px`;
     };
 
+    const rowOf = new Map<HTMLElement, string[]>();
     const renderRow = (row: string[], focus = false) => {
       const el = list.createDiv({ cls: "lp-cycle-fd-row" });
+      rowOf.set(el, row);
+      const grip = el.createSpan();
+      setIcon(grip, "grip-vertical");
+      // 行の上に落とすと、その前（上半分）か後ろ（下半分）へ並べ替える
+      makeDraggable({
+        handle: grip,
+        source: el,
+        dropSelector: ".lp-cycle-fd-row",
+        canDrop: (target) => list.contains(target),
+        onDrop: ({ target, half }) => {
+          if (!target) {
+            return;
+          }
+          if (half === "before") {
+            list.insertBefore(el, target);
+          } else {
+            list.insertBefore(el, target.nextSibling);
+          }
+          const order = Array.from(list.children)
+            .map((child) => rowOf.get(child as HTMLElement))
+            .filter((r): r is string[] => Boolean(r));
+          rows.splice(0, rows.length, ...order);
+          void save();
+        },
+      });
       let first: HTMLElement | null = null;
       columns.forEach((col, i) => {
         if (col.type === "select") {
