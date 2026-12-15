@@ -1,4 +1,4 @@
-import { ItemView, MarkdownRenderer, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
+import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import {
   GOAL_KINDS,
@@ -20,7 +20,15 @@ import {
   weekOfMonth,
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
+import { GoalTreeNode, buildGoalTree, childKinds, descendantNames, filterGoalTree, kindLevel } from "../services/goal_tree";
 import { enableTapToBlur } from "./interaction";
+import {
+  FOUNDATION_COLUMNS,
+  FoundationKind,
+  hasUnparsedContent,
+  parseFoundation,
+  serializeFoundation,
+} from "../services/foundation_doc";
 import { renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath } from "../storage/path_resolver";
 import {
@@ -53,6 +61,17 @@ export class CycleView extends ItemView {
   private plugin: LifePlannerPlugin;
   private mode: CycleMode;
   private missionOpen = new Set<string>();
+  /** 画面で編集中の土台（ミッション・価値観・Have/Do/Be）。 */
+  private editingDoc: FoundationKind | null = null;
+  private flushFoundation: (() => Promise<void>) | null = null;
+  /** 階層表示で開いている目標（名前 → 開閉）。無いものは2段目まで開く。 */
+  private treeOpen = new Map<string, boolean>();
+  /** 子を追加する入力行を出している親 */
+  private addingChildOf: string | null = null;
+  /** 子の追加の入力途中（再描画で消さないため） */
+  private childDraft = { name: "", kind: "", week: "this" };
+  /** 作った直後に見せる目標 */
+  private focusGoal: string | null = null;
   private service: CycleService;
   private bodyEl: HTMLElement | null = null;
   private date = new Date();
@@ -676,6 +695,8 @@ export class CycleView extends ItemView {
       );
     const childCount = (name: string) =>
       all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
+    const matches = (g: GoalRecord) =>
+      this.kindFilter === "__all__" ? true : this.kindFilter ? g.kind === this.kindFilter : g.kind !== "小目標";
     const head = parent.createDiv({ cls: "lp-cycle-head" });
     const text = head.createDiv({ cls: "lp-cycle-head-text" });
     text.createDiv({ cls: "lp-cycle-title", text: "目標" });
@@ -689,6 +710,25 @@ export class CycleView extends ItemView {
       this.kindFilter = filter.value;
       void this.render();
     };
+
+    const mode = this.plugin.settings.goalsView;
+    const seg = parent.createDiv({ cls: "lp-cycle-seg", attr: { role: "tablist" } });
+    for (const [value, label] of [
+      ["tree", "階層"],
+      ["board", "状態"],
+    ] as const) {
+      const b = seg.createEl("button", { text: label, cls: value === mode ? "is-active" : "" });
+      b.setAttr("aria-pressed", String(value === mode));
+      b.onclick = async () => {
+        this.plugin.settings.goalsView = value;
+        await this.plugin.saveSettings();
+        void this.render();
+      };
+    }
+    if (mode === "tree") {
+      this.renderGoalTree(parent, all, matches);
+      return;
+    }
 
     const board = parent.createDiv({ cls: "lp-cycle-board" });
     const today = new Date();
@@ -717,7 +757,7 @@ export class CycleView extends ItemView {
         // どのカードも同じ3段（種類と状態／名前／期限と上位）にそろえる。値が無い欄も「なし」で出す
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
-        top.createSpan({ cls: "lp-cycle-kind", text: goal.kind || "種類なし" });
+        top.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
         const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
         title.onclick = () => void this.openFile(goal.file);
         const meta = card.createDiv({ cls: "lp-cycle-goal-meta" });
@@ -754,6 +794,244 @@ export class CycleView extends ItemView {
         };
       });
     });
+  }
+
+  // ---------- 目標の階層 ----------
+
+  private renderGoalTree(parent: HTMLElement, all: GoalRecord[], matches: (g: GoalRecord) => boolean): void {
+    const tree = filterGoalTree(buildGoalTree(all), matches);
+    const wrap = parent.createDiv({ cls: "lp-cycle-tree" });
+    if (tree.length === 0) {
+      wrap.createDiv({ cls: "lp-cycle-empty", text: "目標はまだありません。" });
+      return;
+    }
+    const today = new Date();
+    const MAX_INDENT = 4;
+    const renderNode = (node: GoalTreeNode<GoalRecord>, depth: number, parentName: string) => {
+      const goal = node.goal;
+      // 種類で絞り込んでいるときは、該当が隠れないよう全部開く
+      // 種類で1つに絞っているときは、該当が隠れないよう全部開く（「すべて」「小目標をのぞく」は開閉できる）
+      const narrowed = this.kindFilter !== "" && this.kindFilter !== "__all__";
+      const open = narrowed ? true : this.treeOpen.get(goal.name) ?? depth < 2;
+      const row = wrap.createDiv({
+        cls: `lp-cycle-tree-row is-k${kindLevel(goal.kind)}${node.dim ? " is-dim" : ""}${
+          goal.status === "完了" || goal.status === "見送り" ? " is-closed" : ""
+        }`,
+      });
+      row.style.setProperty("--lp-depth", String(Math.min(depth, MAX_INDENT)));
+      if (this.focusGoal === goal.name) {
+        this.focusGoal = null;
+        row.addClass("is-new");
+        // 描画が DOM に付いてから見せる
+        const reveal = (tries: number) => {
+          if (row.isConnected) {
+            row.scrollIntoView({ block: "center", behavior: "smooth" });
+          } else if (tries > 0) {
+            window.setTimeout(() => reveal(tries - 1), 100);
+          }
+        };
+        window.setTimeout(() => reveal(30), 0);
+      }
+
+      const line1 = row.createDiv({ cls: "lp-cycle-tree-line" });
+      const toggle = line1.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
+      if (node.children.length > 0) {
+        setIcon(toggle, open ? "chevron-down" : "chevron-right");
+        toggle.disabled = narrowed;
+        toggle.onclick = () => {
+          this.treeOpen.set(goal.name, !open);
+          void this.render();
+        };
+      } else {
+        toggle.addClass("is-leaf");
+        toggle.disabled = true;
+      }
+      const name = line1.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
+      name.onclick = () => void this.openFile(goal.file);
+
+      const line2 = row.createDiv({ cls: "lp-cycle-tree-meta" });
+      line2.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+      if (depth > MAX_INDENT && parentName) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `↑ ${parentName}` });
+      }
+      if (node.cycle) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip is-over", text: "親が循環" });
+      }
+      const left = daysUntil(goal.due, today);
+      if (left !== null) {
+        const date = String(goal.due).slice(5).replace("-", "/");
+        const closed = goal.status === "完了" || goal.status === "見送り";
+        const chip = line2.createSpan({
+          cls: "lp-cycle-goal-chip",
+          text: closed ? `期限 ${date}` : `期限 ${date}・${dueText(left)}`,
+        });
+        if (!closed && left >= 0 && left <= 14) chip.addClass("is-soon");
+        if (!closed && left < 0) chip.addClass("is-over");
+      }
+      if (node.children.length > 0 && !open) {
+        line2.createSpan({ cls: "lp-cycle-goal-chip", text: `子 ${node.children.length}` });
+      }
+      const select = line2.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
+      GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
+      select.value = goal.status;
+      select.onchange = async () => {
+        await this.service.setGoalFields(goal.file, { status: select.value });
+        await this.afterWrite();
+      };
+      const more = line2.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-tree-add", attr: { "aria-label": "子の追加・親の変更" } });
+      setIcon(more, "more-horizontal");
+      more.onclick = (event) => {
+        const menu = new Menu();
+        if (goal.kind !== "小目標") {
+          menu.addItem((item) =>
+            item
+              .setTitle("子の目標を追加")
+              .setIcon("plus")
+              .onClick(() => {
+                if (this.addingChildOf !== goal.name) {
+                  this.childDraft = { name: "", kind: childKinds(goal.kind)[0] ?? "小目標", week: "this" };
+                }
+                this.addingChildOf = goal.name;
+                this.treeOpen.set(goal.name, true);
+                void this.render();
+              })
+          );
+        }
+        menu.addItem((item) =>
+          item
+            .setTitle("親を変える")
+            .setIcon("git-fork")
+            .onClick(() => this.changeParent(goal, all))
+        );
+        menu.addItem((item) =>
+          item
+            .setTitle("md を開く")
+            .setIcon("file-text")
+            .onClick(() => void this.openFile(goal.file))
+        );
+        menu.showAtMouseEvent(event);
+      };
+
+      if (this.addingChildOf === goal.name) {
+        this.renderAddChild(wrap, goal, depth + 1);
+      }
+      if (open) {
+        node.children.forEach((child) => renderNode(child, depth + 1, goal.name));
+      }
+    };
+    tree.forEach((node) => renderNode(node, 0, ""));
+  }
+
+  /** 子の目標を作る入力行。名前を入れて「作る」を押したときにファイルを作る。 */
+  private renderAddChild(wrap: HTMLElement, parentGoal: GoalRecord, depth: number): void {
+    const form = wrap.createDiv({ cls: `lp-cycle-tree-row lp-cycle-tree-form` });
+    form.style.setProperty("--lp-depth", String(Math.min(depth, 4)));
+    const draft = this.childDraft;
+    const input = form.createEl("input", { type: "text", attr: { placeholder: `「${parentGoal.name}」の子の目標` } });
+    input.value = draft.name;
+    input.oninput = () => (draft.name = input.value);
+    const kinds = childKinds(parentGoal.kind);
+    const row = form.createDiv({ cls: "lp-cycle-tree-meta" });
+    const kind = row.createEl("select", { attr: { "aria-label": "種類" } });
+    kinds.forEach((k) => kind.createEl("option", { value: k, text: k }));
+    kind.value = kinds.includes(draft.kind) ? draft.kind : kinds[0];
+    const week = row.createEl("select", { attr: { "aria-label": "どの週の小目標か" } });
+    week.createEl("option", { value: "this", text: "今週" });
+    week.createEl("option", { value: "next", text: "来週" });
+    week.value = draft.week;
+    const syncWeek = () => week.toggleClass("is-hidden", kind.value !== "小目標");
+    syncWeek();
+    kind.onchange = () => {
+      draft.kind = kind.value;
+      syncWeek();
+    };
+    week.onchange = () => (draft.week = week.value);
+    const ok = row.createEl("button", { text: "作る", cls: "mod-cta" });
+    const cancel = row.createEl("button", { text: "やめる" });
+    cancel.onclick = () => {
+      this.addingChildOf = null;
+      this.childDraft = { name: "", kind: "", week: "this" };
+      void this.render();
+    };
+    const submit = async () => {
+      const name = input.value.trim();
+      if (!name) {
+        input.focus();
+        return;
+      }
+      const small = kind.value === "小目標";
+      let created: TFile;
+      try {
+        created = await this.service.createGoal({
+          name,
+          kind: kind.value,
+          parent: parentGoal.name,
+          // 小目標は今週の分として作る（今週タブに出る）
+          week: small ? (week.value === "next" ? shiftIsoWeek(isoWeek(new Date()), 1) : isoWeek(new Date())) : "",
+          priority: null,
+          status: small ? "進行中" : "候補",
+          origin: `g-${Date.now()}`,
+        });
+      } catch (error) {
+        new Notice(error instanceof Error ? error.message : String(error));
+        return;
+      }
+      // 絞り込みで見えなくなる種類なら「すべて」に切り替えて見せる
+      const visible =
+        this.kindFilter === "__all__" || (this.kindFilter ? kind.value === this.kindFilter : kind.value !== "小目標");
+      if (!visible) {
+        this.kindFilter = "__all__";
+        new Notice("作った目標が見えるよう、表示を「すべて」にしました");
+      }
+      this.addingChildOf = null;
+      this.childDraft = { name: "", kind: "", week: "this" };
+      this.focusGoal = created.basename;
+      this.treeOpen.set(parentGoal.name, true);
+      await this.afterWrite();
+    };
+    ok.onclick = () => void submit();
+    input.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        void submit();
+      }
+    };
+    window.setTimeout(() => input.focus(), 0);
+  }
+
+  /** 親を選び直す。自分と子孫は候補に出さない（循環を作らない）。 */
+  private changeParent(goal: GoalRecord, all: GoalRecord[]): void {
+    const blocked = descendantNames(all, goal.name);
+    const options = [{ name: "", label: "（親なし）" }].concat(
+      all
+        .filter((g) => !blocked.has(g.name) && g.kind !== "小目標" && kindLevel(g.kind) < kindLevel(goal.kind))
+        .map((g) => ({ name: g.name, label: `${g.name}（${g.kind || "種類なし"}）` }))
+    );
+    const view = this;
+    const modal = new (class extends FuzzySuggestModal<{ name: string; label: string }> {
+      getItems() {
+        return options;
+      }
+      getItemText(item: { name: string; label: string }) {
+        return item.label;
+      }
+      async onChooseItem(item: { name: string; label: string }) {
+        await view.service.setGoalFields(goal.file, { parent: item.name ? `[[${item.name}]]` : null });
+        // 移動先の枝を開いて、移した目標が見えるようにする
+        const byName = new Map(all.map((g) => [g.name, g]));
+        let cur = item.name;
+        const seen = new Set<string>();
+        while (cur && !seen.has(cur)) {
+          seen.add(cur);
+          view.treeOpen.set(cur, true);
+          cur = byName.get(cur)?.parent ?? "";
+        }
+        view.focusGoal = goal.name;
+        await view.afterWrite();
+      }
+    })(this.app);
+    modal.setPlaceholder(`「${goal.name}」の親を選ぶ`);
+    modal.open();
   }
 
   // ---------- 振り返り ----------
@@ -851,16 +1129,15 @@ export class CycleView extends ItemView {
     for (const [type, label] of sections) {
       const path = resolveLifePlannerPath(type, this.plugin.settings.storageDir);
       const file = this.app.vault.getAbstractFileByPath(path);
-      const content =
-        file instanceof TFile
-          ? (await this.app.vault.cachedRead(file))
-              .replace(/^---\n[\s\S]*?\n---\n/, "")
-              .replace(/^\s*#\s+.*\n/, "")
-              .trim()
-          : "";
+      const raw = file instanceof TFile ? await this.app.vault.cachedRead(file) : "";
+      const content = raw
+        .replace(/^---\n[\s\S]*?\n---\n/, "")
+        .replace(/^\s*#\s+.*\n/, "")
+        .trim();
+      const editing = this.editingDoc === type;
       const empty = !content || /^-\s*$/.test(content);
       const card = strip.createEl("details", { cls: `lp-cycle-mission-doc is-${type === "Mission" ? "main" : "sub"}` });
-      if (this.missionOpen.has(type)) {
+      if (this.missionOpen.has(type) || editing) {
         card.open = true;
       }
       card.addEventListener("toggle", () => {
@@ -873,11 +1150,26 @@ export class CycleView extends ItemView {
       const summary = card.createEl("summary");
       const titleRow = summary.createDiv({ cls: "lp-cycle-mission-row" });
       titleRow.createSpan({ cls: "lp-cycle-mission-label", text: label });
-      const edit = titleRow.createEl("a", { cls: "lp-cycle-link", text: "編集" });
+      const edit = titleRow.createEl("a", { cls: "lp-cycle-link", text: editing ? "完了" : "編集" });
       edit.onclick = (event) => {
         event.preventDefault();
         event.stopPropagation();
-        void this.editDoc(path, label);
+        if (editing) {
+          const flush = this.flushFoundation;
+          this.editingDoc = null;
+          this.flushFoundation = null;
+          void (flush ? flush() : Promise.resolve()).then(() => this.render());
+          return;
+        }
+        if (hasUnparsedContent(raw, type)) {
+          // 画面の編集では消えてしまう書き込みがあるときは md をそのまま開く
+          new Notice("箇条書き・表以外の書き込みがあるので、md を開きます");
+          void this.editDoc(path, label);
+          return;
+        }
+        this.editingDoc = type;
+        this.missionOpen.add(type);
+        void this.render();
       };
       // 3つとも、閉じていても1行目は見える（そろえる）
       const firstLine = content
@@ -888,11 +1180,111 @@ export class CycleView extends ItemView {
         cls: "lp-cycle-mission-first",
         text: empty || !firstLine ? "まだ書かれていません。「編集」から書けます。" : firstLine,
       });
+      if (editing) {
+        this.renderFoundationEditor(card, type, path, label, raw);
+        continue;
+      }
       if (empty) {
         continue;
       }
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
       await MarkdownRenderer.render(this.app, content, body, path, this);
+    }
+  }
+
+  /** 土台を行ごとに編集する。打つたびに少し待って md へ書き戻す（書き込んだときに初めてファイルを作る）。 */
+  private renderFoundationEditor(card: HTMLElement, type: FoundationKind, path: string, label: string, raw: string): void {
+    const columns = FOUNDATION_COLUMNS[type];
+    const rows = parseFoundation(raw, type);
+    const box = card.createDiv({ cls: `lp-cycle-fd is-cols-${columns.length}` });
+    const list = box.createDiv({ cls: "lp-cycle-fd-list" });
+
+    const save = async () => {
+      let file = this.app.vault.getAbstractFileByPath(path);
+      const filled = rows.some((row) => row.some((cell) => cell.trim().length > 0));
+      if (!(file instanceof TFile) && !filled) {
+        return;
+      }
+      this.selfWriteUntil = Date.now() + 1500;
+      if (!(file instanceof TFile)) {
+        const dir = path.split("/").slice(0, -1).join("/");
+        if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
+          await this.app.vault.createFolder(dir);
+        }
+        file = await this.app.vault.create(path, serializeFoundation("", type, rows));
+        return;
+      }
+      await this.app.vault.process(file as TFile, (current) => serializeFoundation(current, type, rows));
+    };
+    const saveSoon = debounce(() => void save(), 500, true);
+    this.flushFoundation = async () => {
+      saveSoon.cancel();
+      await save();
+    };
+
+    const autoGrow = (area: HTMLTextAreaElement) => {
+      area.style.height = "auto";
+      area.style.height = `${area.scrollHeight}px`;
+    };
+
+    const renderRow = (row: string[], focus = false) => {
+      const el = list.createDiv({ cls: "lp-cycle-fd-row" });
+      let first: HTMLElement | null = null;
+      columns.forEach((col, i) => {
+        if (col.type === "select") {
+          const select = el.createEl("select", { cls: "lp-cycle-fd-select", attr: { "aria-label": col.label } });
+          (col.options ?? []).forEach((opt) => select.createEl("option", { value: opt, text: opt || "—" }));
+          select.value = row[i] ?? "";
+          select.onchange = () => {
+            row[i] = select.value;
+            saveSoon();
+          };
+          first = first ?? select;
+          return;
+        }
+        const area = el.createEl("textarea", {
+          cls: `lp-cycle-fd-text${i === 0 && columns.length > 1 ? " is-key" : ""}`,
+          attr: { rows: "1", placeholder: col.placeholder ?? col.label, "aria-label": col.label },
+        });
+        area.value = row[i] ?? "";
+        window.requestAnimationFrame(() => autoGrow(area));
+        area.oninput = () => {
+          row[i] = area.value;
+          autoGrow(area);
+          saveSoon();
+        };
+        first = first ?? area;
+      });
+      const del = el.createEl("button", { cls: "lp-cycle-icon-btn lp-cycle-fd-del", attr: { "aria-label": "この行を消す" } });
+      setIcon(del, "x");
+      del.onclick = () => {
+        const index = rows.indexOf(row);
+        if (index >= 0) {
+          rows.splice(index, 1);
+        }
+        el.remove();
+        void save();
+      };
+      if (focus) {
+        window.setTimeout(() => (first as HTMLElement | null)?.focus(), 0);
+      }
+    };
+    rows.forEach((row) => renderRow(row));
+
+    const foot = box.createDiv({ cls: "lp-cycle-fd-foot" });
+    const add = foot.createEl("button", { text: "＋ 行を追加" });
+    add.onclick = () => {
+      const row = columns.map(() => "");
+      rows.push(row);
+      renderRow(row, true);
+    };
+    const open = foot.createEl("a", { cls: "lp-cycle-link", text: "md で開く" });
+    open.onclick = (event) => {
+      event.preventDefault();
+      void save().then(() => this.editDoc(path, label));
+    };
+    if (rows.length === 0) {
+      add.click();
     }
   }
 

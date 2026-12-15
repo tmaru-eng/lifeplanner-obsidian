@@ -155,11 +155,19 @@ export class CycleService {
     kind: string;
     parent: string;
     week: string;
-    priority: number;
+    priority: number | null;
+    /** 既定は 進行中（今週タブから小目標を足すとき） */
+    status?: string;
+    /** 既定は plugin */
+    origin?: string;
   }): Promise<TFile> {
     const name = safeFileName(input.name);
     if (!name) {
       throw new Error("名前が空です");
+    }
+    if (isConflictCopy(name)) {
+      // 「名前 2」は iCloud の衝突コピーと見分けがつかず、一覧から外れてしまう
+      throw new Error("名前の最後を「 2」のような数字にしないでください（同期の衝突ファイルと区別できないため）");
     }
     const path = this.path("goals", name);
     if (this.app.vault.getAbstractFileByPath(path)) {
@@ -171,12 +179,12 @@ export class CycleService {
       "tags:",
       "  - lifecycle/goal",
       `kind: ${input.kind}`,
-      "status: 進行中",
+      `status: ${input.status ?? "進行中"}`,
       input.parent ? `parent: "[[${input.parent}]]"` : "parent:",
       "due:",
       `week: ${input.week}`,
-      `priority: ${input.priority}`,
-      "origin: plugin",
+      `priority: ${input.priority ?? ""}`,
+      `origin: ${input.origin ?? "plugin"}`,
       "---",
       `# ${name}`,
     ].join("\n");
