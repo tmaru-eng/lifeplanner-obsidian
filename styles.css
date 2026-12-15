@@ -3524,11 +3524,15 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
 .lifeplanner-nav::before {
   content: "";
   position: absolute;
-  left: -40px;
-  right: -40px;
+  /* 左右の余白は影で塞ぐ（left/right をはみ出させると、スマホで横にずれる） */
+  left: 0;
+  right: 0;
   bottom: 100%;
   height: 48px;
   background: var(--background-primary);
+  box-shadow: -40px 0 0 0 var(--background-primary), 40px 0 0 0 var(--background-primary);
+  clip-path: inset(0 -40px);
+  pointer-events: none;
 }
 /* 新しい演習の入力画面：上（タブ）は固定、下だけスクロール */
 .modal.lp-ex-modal {
@@ -3729,6 +3733,7 @@ button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green)
 @media (max-width: 700px) {
   .workspace-leaf-content[data-type^="lifeplanner-"] > .view-content {
     overflow-x: hidden;
+    overflow-x: clip;
     overscroll-behavior-x: none;
     touch-action: pan-y;
   }
@@ -3797,3 +3802,16 @@ button.lp-cal-day.is-care { background: color-mix(in srgb, var(--color-purple) 1
 .lp-ex-card-sub { margin-top: 4px; }
 .lp-ex-chip.is-record { background: var(--background-secondary); }
 .lp-ex-chip.is-add { color: var(--text-muted); }
+
+/* スマホ（Obsidian が body に付ける is-phone）でも同じく横幅を固定 */
+body.is-phone .workspace-leaf-content[data-type^="lifeplanner-"] > .view-content {
+  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  touch-action: pan-y;
+}
+body.is-phone .workspace-leaf-content[data-type^="lifeplanner-"] .view-content > * {
+  max-width: 100%;
+}
+/* 中で縦にスクロールする箱も横には動かさない */
+.lp-cycle-doc .lp-cycle-markdown { overflow-x: hidden; overflow-y: auto; }
