@@ -1,4 +1,4 @@
-import { ItemView, MarkdownRenderer, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce } from "obsidian";
+import { ItemView, MarkdownRenderer, Notice, TAbstractFile, TFile, WorkspaceLeaf, debounce, setIcon } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import {
   GOAL_KINDS,
@@ -353,7 +353,8 @@ export class CycleView extends ItemView {
       return;
     }
     const actions = row.createDiv({ cls: "lp-cycle-task-actions" });
-    const later = actions.createEl("button", { text: "明日へ", attr: { "aria-label": "明日へ回す" } });
+    const later = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "明日へ回す", title: "明日へ回す" } });
+    setIcon(later, "chevrons-right");
     later.onclick = async () => {
       const ok = await this.service.moveToNextDay(daily.file as TFile, daily.dateKey, task);
       if (!ok) {
@@ -361,7 +362,8 @@ export class CycleView extends ItemView {
       }
       await this.afterWrite();
     };
-    const remove = actions.createEl("button", { text: "×", cls: "lp-cycle-icon", attr: { "aria-label": "消す" } });
+    const remove = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "消す", title: "消す" } });
+    setIcon(remove, "x");
     remove.onclick = async () => {
       if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
         return;
