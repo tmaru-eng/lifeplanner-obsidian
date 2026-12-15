@@ -266,12 +266,14 @@ export class CycleView extends ItemView {
       banner.createDiv({ cls: "lp-cycle-note", text: daily.note || "できることを1つだけ。持ち越しには手をつけなくてかまいません。" });
     }
 
-    const hero = parent.createDiv({ cls: `lp-cycle-card lp-cycle-hero${care ? " is-compact" : ""}` });
-    this.ring(hero, stats.rate, care ? 48 : 72);
+    this.renderWeekStrip(parent, this.date);
+
+    const hero = parent.createDiv({ cls: "lp-cycle-card lp-cycle-hero is-compact" });
+    this.ring(hero, stats.rate, care ? 44 : 56);
     const summary = hero.createDiv({ cls: "lp-cycle-hero-text" });
     summary.createDiv({
       cls: "lp-cycle-hero-count",
-      text: stats.planned > 0 ? `${stats.done} / ${stats.planned} 件 完了` : "タスクはまだありません",
+      text: stats.planned > 0 ? `${stats.done} / ${stats.planned} 件 完了` : "まだ0件。1つだけ足してみましょう",
     });
     if (!care && daily.note) {
       summary.createDiv({ cls: "lp-cycle-note", text: daily.note });
@@ -285,7 +287,6 @@ export class CycleView extends ItemView {
     const usedThisWeek = new Set(
       weekDailies.flatMap((record) => record.tasks).map((task) => this.stripLinks(task.text))
     );
-    this.renderAddTask(parent, dateKey, subGoals, usedThisWeek);
 
     const sections: Array<[string, "today" | "carried"]> = [
       ["今日のタスク", "today"],
@@ -296,6 +297,8 @@ export class CycleView extends ItemView {
       if (key === "carried" && tasks.length === 0) {
         return;
       }
+      // 完了したものは下へ
+      tasks.sort((a, b) => Number(a.done || a.moved) - Number(b.done || b.moved));
       const card = parent.createDiv({ cls: "lp-cycle-card" });
       const h = card.createDiv({ cls: "lp-cycle-card-head" });
       h.createSpan({ cls: "lp-cycle-card-title", text: title });
@@ -304,13 +307,14 @@ export class CycleView extends ItemView {
         card.createDiv({ cls: "lp-cycle-muted", text: "今日は手をつけなくてよい" });
       }
       if (tasks.length === 0) {
-        card.createDiv({ cls: "lp-cycle-empty", text: "まだありません。上の欄から足せます。" });
+        card.createDiv({ cls: "lp-cycle-empty", text: "まだありません。下の欄から足せます。" });
       }
       const list = card.createDiv({ cls: "lp-cycle-tasks" });
       tasks.forEach((task) => this.taskRow(list, daily, task));
+      if (key === "today") {
+        this.renderAddTask(card, dateKey, subGoals, usedThisWeek);
+      }
     });
-
-    this.renderWeekStrip(parent, this.date);
 
     if (daily.file) {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
@@ -368,7 +372,7 @@ export class CycleView extends ItemView {
   }
 
   private renderAddTask(parent: HTMLElement, dateKey: string, subGoals: GoalRecord[], used: Set<string>): void {
-    const add = parent.createDiv({ cls: "lp-cycle-card lp-cycle-add" });
+    const add = parent.createDiv({ cls: "lp-cycle-add" });
     const row = add.createDiv({ cls: "lp-cycle-add-row" });
     const input = row.createEl("input", {
       type: "text",
@@ -419,7 +423,7 @@ export class CycleView extends ItemView {
             });
         });
         if (count > 0) {
-          chips.prepend(createDiv({ cls: "lp-cycle-muted", text: "今週の小目標のタスク案" }));
+          chips.prepend(createDiv({ cls: "lp-cycle-chips-label", text: "今週の小目標のタスク案" }));
         }
       }
     );
@@ -447,6 +451,7 @@ export class CycleView extends ItemView {
         meter.addClass(`is-${rateTone(stats.rate)}`);
         if (record.mode === "メンケア") {
           cell.addClass("is-care");
+          cell.createDiv({ cls: "lp-cycle-day-care", text: "ケア" });
         }
         const fill = meter.createDiv({ cls: "lp-cycle-day-fill" });
         fill.style.width = `${stats.rate ?? 0}%`;
@@ -545,6 +550,9 @@ export class CycleView extends ItemView {
       cell.createDiv({ cls: "lp-cycle-day-num", text: String(day.getDate()) });
       const meter = cell.createDiv({ cls: `lp-cycle-day-meter is-${rateTone(stats.rate)}` });
       meter.createDiv({ cls: "lp-cycle-day-fill" }).style.width = `${stats.rate ?? 0}%`;
+      if (record.mode === "メンケア") {
+        cell.createDiv({ cls: "lp-cycle-day-care", text: "ケア" });
+      }
       cell.onclick = () => void this.openToday(day);
     });
   }
@@ -573,7 +581,11 @@ export class CycleView extends ItemView {
     }
     const stats = uniqueStats(tasks);
     this.bar(card, stats.done, stats.planned);
-    card.createDiv({ cls: "lp-cycle-muted", text: stats.planned ? `タスク ${stats.done}/${stats.planned}` : "この週のタスクはまだありません" });
+    const allDone = stats.planned > 0 && stats.done === stats.planned;
+    card.createDiv({
+      cls: "lp-cycle-muted",
+      text: stats.planned ? `タスク ${stats.done}/${stats.planned}${allDone ? " ・ ぜんぶ完了" : ""}` : "この週のタスクはまだありません",
+    });
     const actions = card.createDiv({ cls: "lp-cycle-actions" });
     const finish = actions.createEl("button", { text: "完了にする" });
     finish.onclick = async () => {
@@ -638,13 +650,21 @@ export class CycleView extends ItemView {
   // ---------- 目標ボード ----------
 
   private renderGoals(parent: HTMLElement): void {
-    const goals = this.service.listGoals().filter((g) => !this.kindFilter || g.kind === this.kindFilter);
+    const all = this.service.listGoals();
+    const goals = all
+      .filter((g) =>
+        this.kindFilter === "__all__" ? true : this.kindFilter ? g.kind === this.kindFilter : g.kind !== "小目標"
+      )
+      .sort((a, b) => goalLevel(a.kind) - goalLevel(b.kind));
+    const childCount = (name: string) =>
+      all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
     const head = parent.createDiv({ cls: "lp-cycle-head" });
     const text = head.createDiv({ cls: "lp-cycle-head-text" });
     text.createDiv({ cls: "lp-cycle-title", text: "目標ボード" });
     text.createDiv({ cls: "lp-cycle-sub", text: "目的と目標は自分で決める。やめるものは「見送り」へ" });
     const filter = head.createEl("select");
-    filter.createEl("option", { value: "", text: "すべての種類" });
+    filter.createEl("option", { value: "", text: "小目標をのぞく" });
+    filter.createEl("option", { value: "__all__", text: "すべて" });
     GOAL_KINDS.forEach((kind) => filter.createEl("option", { value: kind, text: kind }));
     filter.value = this.kindFilter;
     filter.onchange = () => {
@@ -672,21 +692,24 @@ export class CycleView extends ItemView {
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
         top.createSpan({ cls: `lp-cycle-kind is-l${goalLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+        const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
+        title.onclick = () => void this.openFile(goal.file);
         const left = daysUntil(goal.due, today);
         if (left !== null && status !== "完了" && status !== "見送り") {
-          top.createSpan({
-            cls: `lp-cycle-due${left < 0 ? " is-over" : left <= 14 ? " is-soon" : ""}`,
-            text: left < 0 ? `${-left}日超過` : `あと${left}日`,
+          card.createDiv({
+            cls: `lp-cycle-due${left >= 0 && left <= 14 ? " is-soon" : ""}`,
+            text: dueText(left),
           });
         }
-        const title = card.createEl("a", { cls: "lp-cycle-goal-name lp-cycle-link", text: goal.name });
-        title.onclick = () => void this.openFile(goal.file);
         if (goal.parent) {
-          const p = card.createDiv({ cls: "lp-cycle-muted" });
-          p.createSpan({ text: "↑ " });
-          this.goalPill(p, goal.parent);
+          const p = card.createDiv({ cls: "lp-cycle-goal-parent" });
+          p.setText(`↑ ${goal.parent}`);
         }
-        const select = card.createEl("select", { cls: "lp-cycle-status-select" });
+        const children = goal.kind === "小目標" ? 0 : childCount(goal.name);
+        if (children > 0) {
+          card.createDiv({ cls: "lp-cycle-goal-parent", text: `進行中の小目標 ${children}件` });
+        }
+        const select = top.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
         GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
         select.value = goal.status;
         select.onchange = async () => {
@@ -725,8 +748,12 @@ export class CycleView extends ItemView {
       const dailies = await Promise.all(weekDays(monday).map((day) => this.service.readDaily(toDateKey(day))));
       const stats = uniqueStats(dailies.flatMap((d) => d.tasks));
       const care = dailies.filter((d) => d.mode === "メンケア").length;
-      const cell = grid.createDiv({ cls: "lp-cycle-week-cell" });
+      const cell = grid.createDiv({ cls: `lp-cycle-week-cell${stats.planned === 0 ? " is-empty" : ""}` });
       cell.createDiv({ cls: "lp-cycle-week-label", text: `${monday.getMonth() + 1}/${monday.getDate()}〜` });
+      if (stats.planned === 0) {
+        cell.createDiv({ cls: "lp-cycle-muted", text: "記録なし" });
+        continue;
+      }
       this.ring(cell, stats.rate, 56);
       cell.createDiv({ cls: "lp-cycle-muted", text: `${stats.done}/${stats.planned}${care ? ` ・ ケア${care}日` : ""}` });
     }
@@ -773,6 +800,19 @@ export class CycleView extends ItemView {
     this.month = shiftMonth(this.month, delta);
     void this.render();
   }
+}
+
+function dueText(left: number): string {
+  if (left < 0) {
+    return "期限を過ぎました";
+  }
+  if (left >= 365) {
+    return `あと約${Math.round(left / 365)}年`;
+  }
+  if (left >= 100) {
+    return `あと約${Math.round(left / 30)}か月`;
+  }
+  return `あと${left}日`;
 }
 
 function statusKey(status: string): string {

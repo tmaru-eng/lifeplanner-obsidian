@@ -1814,7 +1814,10 @@
 
 .lp-cycle-task.is-done .lp-cycle-task-text > span:first-child {
   color: var(--text-faint);
-  text-decoration: line-through;
+}
+
+.lp-cycle-task.is-done .lp-cycle-pill {
+  opacity: 0.6;
 }
 
 .lp-cycle-task.is-moved {
@@ -1956,11 +1959,16 @@
 }
 
 .lp-cycle-day.is-selected {
-  border-color: var(--interactive-accent);
-  box-shadow: 0 0 0 1px var(--interactive-accent);
+  border: 2px solid var(--interactive-accent);
+  padding: 7px 0 5px;
 }
 
-.lp-cycle-day.is-care {
+.lp-cycle-day-care {
+  font-size: 0.65em;
+  line-height: 1.2;
+  padding: 0 5px;
+  border-radius: 999px;
+  color: var(--lp-care);
   background: var(--lp-care-bg);
 }
 
@@ -1974,9 +1982,9 @@
 }
 
 .lp-cycle-day-meter {
-  width: 60%;
-  max-width: 40px;
-  height: 6px;
+  width: 70%;
+  max-width: 48px;
+  height: 4px;
   flex-direction: row;
   border-radius: 4px;
   background: var(--background-modifier-border);
@@ -2126,13 +2134,29 @@
 
 .lp-cycle-goal-top {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: 6px;
+}
+
+.lp-cycle-goal-top .lp-cycle-due {
+  margin-left: auto;
 }
 
 .lp-cycle-goal-name {
   font-weight: 600;
   line-height: 1.4;
+  color: var(--text-normal);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.lp-cycle-goal-name:hover {
+  color: var(--text-accent);
+}
+
+.lp-cycle-goal-parent {
+  font-size: 0.78em;
+  color: var(--text-muted);
 }
 
 .lp-cycle-kind {
@@ -2155,11 +2179,25 @@
 }
 
 .lp-cycle-due.is-soon { color: var(--text-accent); }
-.lp-cycle-due.is-over { color: var(--text-error); }
+
+.lp-cycle-goal-top .lp-cycle-status-select {
+  margin-left: auto;
+}
+
+.lp-cycle-goal-top .lp-cycle-due + .lp-cycle-status-select {
+  margin-left: 0;
+}
 
 .lp-cycle-status-select {
-  min-height: 32px;
-  font-size: 0.85em;
+  width: auto;
+  height: 24px;
+  min-height: 24px;
+  padding: 0 18px 0 6px;
+  font-size: 0.75em;
+  background-color: transparent;
+  border: 1px solid var(--background-modifier-border);
+  box-shadow: none;
+  color: var(--text-muted);
 }
 
 /* 振り返り */
@@ -2270,4 +2308,120 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* レビュー反映 */
+.lp-cycle-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.lp-cycle-chips-label {
+  width: 100%;
+  font-size: 0.8em;
+  color: var(--text-faint);
+}
+
+.lp-cycle-chip {
+  min-height: 32px;
+  border: 1px dashed var(--background-modifier-border-hover);
+  background: transparent;
+  box-shadow: none;
+}
+
+.lp-cycle-task-text .lp-cycle-pill {
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75em;
+}
+
+.lp-cycle-pill {
+  background: transparent;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.lp-cycle-week-cell.is-empty {
+  opacity: 0.5;
+  justify-content: center;
+}
+
+.lp-cycle-doc .lp-cycle-markdown {
+  max-height: 22em;
+  overflow: auto;
+}
+
+.lp-cycle-markdown h3 {
+  font-size: 0.75em;
+  color: var(--text-faint);
+  letter-spacing: 0.04em;
+  margin: 10px 0 2px;
+}
+
+.lp-cycle-markdown {
+  font-size: 0.95em;
+  line-height: 1.6;
+}
+
+.lp-cycle-empty {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+}
+
+.lp-cycle-grid .lp-cycle-goal .lp-cycle-actions button {
+  font-size: 0.8em;
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid var(--background-modifier-border);
+}
+
+.lp-cycle-leftover {
+  opacity: 0.85;
+  border-style: dashed;
+}
+
+.theme-light .lifeplanner-cycle {
+  --lp-good-bg: rgba(var(--color-green-rgb), 0.18);
+  --lp-care-bg: rgba(var(--color-cyan-rgb, var(--color-blue-rgb)), 0.18);
+}
+
+@media (max-width: 640px) {
+  .lp-cycle-add-row {
+    flex-wrap: wrap;
+  }
+
+  .lp-cycle-add-row input[type="text"] {
+    flex-basis: 100%;
+  }
+
+  .lp-cycle-add-row select {
+    flex: 1 1 auto;
+  }
+
+  .lp-cycle-strip {
+    gap: 4px;
+  }
+
+  .lp-cycle-day {
+    padding: 6px 2px;
+    font-size: 0.85em;
+  }
+
+  .lp-cycle-weeks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 12px;
+  }
+}
+
+.lp-cycle-kind {
+  white-space: nowrap;
 }
