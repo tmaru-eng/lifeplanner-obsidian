@@ -1795,18 +1795,31 @@ export class CycleView extends ItemView {
     await this.renderExercises(strip);
   }
 
+  private exercisesOpen = false;
+
   /** 演習（価値観の洗い出しなど）。土台を書くための材料。 */
   private async renderExercises(strip: HTMLElement): Promise<void> {
     const path = this.exercisePath();
     const file = this.app.vault.getAbstractFileByPath(path);
     const sections = readExerciseSections(file instanceof TFile ? await this.app.vault.cachedRead(file) : "");
-    const card = strip.createDiv({ cls: "lp-cycle-mission-doc is-sub lp-ex-card" });
-    const head = card.createDiv({ cls: "lp-ex-card-head" });
-    head.createSpan({ cls: "lp-cycle-mission-label", text: "演習（価値観の洗い出し）" });
-    head.createSpan({ cls: "lp-ex-card-hint", text: "ミッション・価値観を書く材料" });
+    // 目標を決め直すときに使うもの。ふだんは1行にたたんでおく
+    const counts = EXERCISES.map((def) => filledCount(def, sections.get(def.title) ?? ""));
+    const done = counts.filter((n) => n > 0).length;
+    const card = strip.createEl("details", { cls: "lp-cycle-mission-doc is-sub lp-ex-card" });
+    card.open = this.exercisesOpen;
+    card.addEventListener("toggle", () => {
+      this.exercisesOpen = card.open;
+    });
+    const head = card.createEl("summary", { cls: "lp-ex-card-head" });
+    head.createSpan({ cls: "lp-cycle-mission-label", text: "土台を書く前の演習" });
+    head.createSpan({ cls: "lp-ex-card-hint", text: `${EXERCISES.length}つ中 ${done}つ記入` });
+    card.createDiv({
+      cls: "lp-ex-card-hint lp-ex-card-flow",
+      text: "目標を決め直すときに：演習で材料を出す → 価値観・Have / Do / Be → ミッション → 目標",
+    });
     const chips = card.createDiv({ cls: "lp-ex-chips" });
-    EXERCISES.forEach((def) => {
-      const n = filledCount(def, sections.get(def.title) ?? "");
+    EXERCISES.forEach((def, i) => {
+      const n = counts[i];
       const total = def.kind === "questions" ? def.questions.length : null;
       const chip = chips.createEl("button", { cls: `lp-ex-chip${n > 0 ? " is-filled" : ""}` });
       chip.createSpan({ text: def.title });
