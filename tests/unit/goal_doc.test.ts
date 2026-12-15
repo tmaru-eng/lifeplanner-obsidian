@@ -82,3 +82,13 @@ test("書いた値と読み戻した値が一致する（## は ### にそろう
   const out = replaceGoalSectionAt(src, 0, "メモ", body)!;
   assert.equal(readGoalSections(out)[0].body, normalizeSectionBody(body));
 });
+
+import { appendCandidate } from "../../src/services/goal_doc";
+
+test("タスク案に1行足す", () => {
+  const doc = "---\nkind: 小目標\n---\n\n## 終わったと言える状態\n\nx\n\n## 1〜2日で終わる単位のタスク\n\n- a\n\n## メモ\n";
+  const out = appendCandidate(doc, "b");
+  assert.ok(out.includes("- a\n- b\n\n## メモ"));
+  assert.ok(appendCandidate("## 1〜2日で終わる単位のタスク\n\n- \n", "c").includes("## 1〜2日で終わる単位のタスク\n\n- c"));
+  assert.ok(appendCandidate("本文だけ", "d").endsWith("## 1〜2日で終わる単位のタスク\n\n- d\n"));
+});

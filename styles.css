@@ -3590,3 +3590,73 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
 .lifeplanner-exercises-tabs-row {
   align-items: flex-start;
 }
+
+/* ===== 習慣（2026-12-16） ===== */
+.lp-habit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.lp-habit {
+  height: auto;
+  min-height: 44px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  box-shadow: none;
+  background: var(--background-secondary);
+  text-align: left;
+}
+.lp-habit-title { white-space: normal; line-height: 1.35; }
+.lp-habit-mark { display: inline-flex; color: var(--text-faint); flex: none; }
+.lp-habit.is-done {
+  background: color-mix(in srgb, var(--color-green) 16%, var(--background-primary));
+}
+.lp-habit.is-done .lp-habit-mark { color: var(--color-green); }
+.lp-habit-table { display: flex; flex-direction: column; gap: 4px; }
+.lp-habit-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) repeat(7, 36px);
+  gap: 4px;
+  align-items: center;
+}
+.lp-habit-row.is-head .lp-habit-cell { font-size: 0.78em; color: var(--text-muted); text-align: center; }
+.lp-habit-name { font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.lp-habit-cell {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  box-shadow: none;
+  background: var(--background-secondary);
+  color: var(--color-green);
+}
+button.lp-habit-cell.is-today { outline: 2px solid color-mix(in srgb, var(--interactive-accent) 60%, transparent); }
+button.lp-habit-cell.is-done { background: color-mix(in srgb, var(--color-green) 22%, var(--background-primary)); }
+@container lpcycle (max-width: 400px) {
+  .lp-habit-row { grid-template-columns: minmax(64px, 1fr) repeat(7, 30px); gap: 3px; }
+  button.lp-habit-cell { width: 30px; height: 34px; }
+}
+
+/* ===== Inbox（今日タブ） ===== */
+.lp-inbox-list { display: flex; flex-direction: column; gap: 6px; }
+.lp-inbox-item {
+  height: auto;
+  min-height: 44px;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  box-shadow: none;
+  background: var(--background-secondary);
+  text-align: left;
+}
+.lp-inbox-text { white-space: normal; line-height: 1.4; }
+.lp-inbox-more { display: inline-flex; color: var(--text-faint); flex: none; }
+.lp-inbox-toggle { align-self: flex-start; border-radius: 999px; box-shadow: none; }
+@container lpcycle (max-width: 400px) {
+  .lp-habit-row { grid-template-columns: minmax(56px, 1fr) repeat(7, 34px); gap: 2px; }
+  button.lp-habit-cell { width: 34px; height: 40px; }
+  .lp-habit-name { white-space: normal; font-size: 0.82em; line-height: 1.25; }
+}

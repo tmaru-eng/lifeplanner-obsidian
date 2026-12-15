@@ -1067,7 +1067,7 @@ function computeWeekStart(today: Date, offset: number, weekStart: "monday" | "su
   return start;
 }
 
-function formatWeekLabel(weekStart: Date, weekStartSetting: "monday" | "sunday"): string {
+export function formatWeekLabel(weekStart: Date, weekStartSetting: "monday" | "sunday"): string {
   const year = weekStart.getFullYear();
   const month = weekStart.getMonth() + 1;
   const weekNumber = weekOfMonth(weekStart, weekStartSetting);
@@ -1087,7 +1087,7 @@ function weekOfMonth(date: Date, weekStartSetting: "monday" | "sunday"): number 
   return Math.floor(diffMs / (7 * 24 * 60 * 60 * 1000)) + 1;
 }
 
-function getMonthKey(date: Date): string {
+export function getMonthKey(date: Date): string {
   const year = date.getFullYear();
   const month = `${date.getMonth() + 1}`.padStart(2, "0");
   return `${year}-${month}`;

@@ -3,7 +3,8 @@ import { RoleGoals, RoutineAction, WeeklyPlan, WeeklyPlanSlot } from "../models/
 import { prependTagFrontmatter } from "./markdown_tags";
 
 const DAYS = ["月", "火", "水", "木", "金", "土", "日"];
-const ROUTINE_DAYS = ["月", "火", "水", "木", "金", "土"];
+// 日曜も記録する（以前は月〜土だけ書いていて、画面の日曜のチェックが保存されなかった）
+const ROUTINE_DAYS = ["月", "火", "水", "木", "金", "土", "日"];
 
 export function serializeWeeklyPlan(plan: WeeklyPlan, defaultTags: string[] = []): string {
   const lines: string[] = [];
