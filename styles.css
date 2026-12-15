@@ -2516,3 +2516,62 @@
     grid-template-columns: 1fr;
   }
 }
+
+.lp-cycle-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lifeplanner-cycle .lifeplanner-nav-children,
+.lifeplanner-cycle .lifeplanner-nav-groups {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lifeplanner-cycle .lifeplanner-nav-children > *,
+.lifeplanner-cycle .lifeplanner-nav-groups > * {
+  flex: none;
+}
+
+@container lpcycle (max-width: 640px) {
+  .lp-cycle-head {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .lp-cycle-head-text {
+    flex: 1 1 12em;
+    min-width: 0;
+  }
+
+  .lp-cycle-stepper {
+    margin-left: auto;
+  }
+
+  .lp-cycle-stepper .lp-cycle-now {
+    padding: 0 10px;
+  }
+
+  .lp-cycle-add-row select {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .lp-cycle-row {
+    flex-wrap: wrap;
+    padding: 6px 0;
+  }
+
+  .lp-cycle-row .lp-cycle-actions {
+    margin-left: auto;
+  }
+}
+
+@container lpcycle (max-width: 640px) {
+  .lp-cycle-doc .lp-cycle-markdown {
+    max-height: none;
+    overflow: visible;
+  }
+}

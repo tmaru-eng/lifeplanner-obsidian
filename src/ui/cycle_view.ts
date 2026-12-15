@@ -492,8 +492,8 @@ export class CycleView extends ItemView {
       "今週"
     );
 
-    const hero = parent.createDiv({ cls: "lp-cycle-card lp-cycle-hero" });
-    this.ring(hero, weekStats.rate);
+    const hero = parent.createDiv({ cls: "lp-cycle-card lp-cycle-hero is-compact" });
+    this.ring(hero, weekStats.rate, 56);
     const text = hero.createDiv({ cls: "lp-cycle-hero-text" });
     text.createDiv({ cls: "lp-cycle-hero-count", text: `小目標 ${current.length} 件 ・ タスク ${weekStats.done}/${weekStats.planned}` });
     const care = dailies.filter((d) => d.mode === "メンケア").length;
@@ -519,8 +519,9 @@ export class CycleView extends ItemView {
       card.createDiv({ cls: "lp-cycle-card-title", text: "前の週から残っている小目標" });
       leftovers.forEach((goal) => {
         const row = card.createDiv({ cls: "lp-cycle-row" });
-        row.createSpan({ text: goal.name });
-        row.createSpan({ cls: "lp-cycle-muted", text: goal.week === prevWeek ? "先週" : goal.week });
+        const label = row.createDiv({ cls: "lp-cycle-row-label" });
+        label.createSpan({ text: goal.name });
+        label.createSpan({ cls: "lp-cycle-muted", text: ` ${goal.week === prevWeek ? "先週" : goal.week}` });
         const actions = row.createDiv({ cls: "lp-cycle-actions" });
         const move = actions.createEl("button", { text: "この週へ" });
         move.onclick = async () => {
