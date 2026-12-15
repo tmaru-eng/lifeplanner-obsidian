@@ -593,12 +593,16 @@
   min-width: 0;
 }
 
-.lp-cycle-column.is-active {
-  border-top: 3px solid var(--interactive-accent);
+/* 色の決まり：左の帯は「いまやること」の呼びかけカードだけ（1on1）。
+   列やミッションには帯を付けず、列の状態は件数バッジの色で示す。 */
+.lp-cycle-column.is-active .lp-cycle-column-head .lp-cycle-count {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
-.lp-cycle-column.is-done {
-  border-top: 3px solid var(--lp-good);
+.lp-cycle-column.is-done .lp-cycle-column-head .lp-cycle-count {
+  background: var(--lp-good);
+  color: var(--text-on-accent);
 }
 
 .lp-cycle-column-head {
@@ -618,11 +622,36 @@
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
   border-radius: 10px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-rows: auto auto auto;
   gap: 6px;
 }
+
+.lp-cycle-goal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.lp-cycle-goal-chip {
+  font-size: 0.72em;
+  line-height: 1.6;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.lp-cycle-goal-chip.is-none { opacity: 0.6; }
+.lp-cycle-goal-chip.is-soon { color: var(--text-accent); }
+.lp-cycle-goal-chip.is-over { color: var(--text-error); }
+.lp-cycle-goal-chip.is-accent { color: var(--text-accent); }
 
 .lp-cycle-column.is-dropped .lp-cycle-goal-card,
 .lp-cycle-column.is-done .lp-cycle-goal-card {
@@ -635,13 +664,13 @@
   gap: 6px;
 }
 
-.lp-cycle-goal-top .lp-cycle-due {
-  margin-left: auto;
-}
-
 .lp-cycle-goal-name {
   font-weight: 600;
   line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: var(--text-normal);
   cursor: pointer;
   text-decoration: none;
@@ -651,22 +680,12 @@
   color: var(--text-accent);
 }
 
-.lp-cycle-goal-parent {
-  font-size: 0.78em;
-  color: var(--text-muted);
-}
-
 .lp-cycle-kind {
   font-size: 0.72em;
   padding: 1px 8px;
   border-radius: 999px;
   border: 1px solid var(--background-modifier-border);
   color: var(--text-muted);
-}
-
-.lp-cycle-kind.is-l7 {
-  border-color: var(--interactive-accent);
-  color: var(--text-accent);
 }
 
 .lp-cycle-due {
@@ -679,10 +698,6 @@
 
 .lp-cycle-goal-top .lp-cycle-status-select {
   margin-left: auto;
-}
-
-.lp-cycle-goal-top .lp-cycle-due + .lp-cycle-status-select {
-  margin-left: 0;
 }
 
 .lp-cycle-status-select {
@@ -1103,12 +1118,8 @@
   background: var(--background-secondary);
 }
 
-.lp-cycle-mission-doc.is-main {
-  border-left: 3px solid var(--interactive-accent);
-}
-
 .lp-cycle-mission-doc.is-sub {
-  padding: 6px 14px;
+  padding: 10px 14px;
 }
 
 .lp-cycle-mission-doc > summary {
@@ -1156,10 +1167,6 @@
   margin-top: 6px;
   max-height: none;
   overflow: visible;
-}
-
-.lp-cycle-mission-doc.is-sub:not([open]) {
-  display: inline-block;
 }
 
 .lp-cycle-mission:has(.is-sub) {
