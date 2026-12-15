@@ -19,10 +19,22 @@ import {
   HAVE_DO_BE_VIEW_TYPE,
   DASHBOARD_VIEW_TYPE,
   MISSION_VIEW_TYPE,
+  CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_REVIEW_VIEW_TYPE,
+  CYCLE_TODAY_VIEW_TYPE,
+  CYCLE_WEEK_VIEW_TYPE,
   PROMISE_VIEW_TYPE,
   VALUES_VIEW_TYPE,
 } from "./ui/view_types";
-import { NavTarget, normalizeNavLayout } from "./ui/navigation";
+
+const CYCLE_VIEW_TYPES = [
+  CYCLE_TODAY_VIEW_TYPE,
+  CYCLE_WEEK_VIEW_TYPE,
+  CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_REVIEW_VIEW_TYPE,
+];
+import { CycleView } from "./ui/cycle_view";
+import { CYCLE_NAV_GROUP, NavTarget, navTargetKey, normalizeNavLayout } from "./ui/navigation";
 import {
   DEFAULT_TEMPLATE_IDS,
   CustomTemplateDefinition,
@@ -80,7 +92,25 @@ export default class LifePlannerPlugin extends Plugin {
         ])
     );
 
+    this.registerView(CYCLE_TODAY_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "today"));
+    this.registerView(CYCLE_WEEK_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "week"));
+    this.registerView(CYCLE_GOALS_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "goals"));
+    this.registerView(CYCLE_REVIEW_VIEW_TYPE, (leaf) => new CycleView(leaf, this, "review"));
+    this.addCommand({
+      id: "open-cycle-today",
+      name: "サイクル：今日を開く",
+      callback: () => void this.openView(CYCLE_TODAY_VIEW_TYPE),
+    });
+    this.addCommand({
+      id: "open-cycle-week",
+      name: "サイクル：今週を開く",
+      callback: () => void this.openView(CYCLE_WEEK_VIEW_TYPE),
+    });
+
     this.addSettingTab(new LifePlannerSettingTab(this.app, this));
+    this.addRibbonIcon("refresh-cw", "LifePlanner サイクル", () => {
+      void this.openView(CYCLE_TODAY_VIEW_TYPE);
+    });
     this.addRibbonIcon("calendar", "LifePlanner", () => {
       void this.openView(DASHBOARD_VIEW_TYPE);
     });
@@ -99,6 +129,15 @@ export default class LifePlannerPlugin extends Plugin {
     this.app.workspace.detachLeavesOfType(VALUES_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(HAVE_DO_BE_VIEW_TYPE);
     this.app.workspace.detachLeavesOfType(PROMISE_VIEW_TYPE);
+    CYCLE_VIEW_TYPES.forEach((type) => this.app.workspace.detachLeavesOfType(type));
+  }
+
+  async openCycleDay(day: Date, leaf: import("obsidian").WorkspaceLeaf): Promise<void> {
+    await this.openViewInLeaf(CYCLE_TODAY_VIEW_TYPE, leaf);
+    const view = leaf.view;
+    if (view instanceof CycleView) {
+      view.setDate(day);
+    }
   }
 
   async openView(viewType: string): Promise<void> {
@@ -267,6 +306,32 @@ export default class LifePlannerPlugin extends Plugin {
       merged.templateOrder = [...filtered, ...missing];
     }
     merged.navLayout = normalizeNavLayout(data?.navLayout, { keepEmpty: true });
+    if (!data?.cycleNavAdded) {
+      // 保存済みのナビにもサイクルを出す（1回だけ。あとで消した人には戻さない）
+      const hasCycle = merged.navLayout.some((group) =>
+        group.children.some((child) =>
+          "target" in child
+            ? navTargetKey(child.target).startsWith("view::lifeplanner-cycle-")
+            : child.items.some((item) => navTargetKey(item).startsWith("view::lifeplanner-cycle-"))
+        )
+      );
+      if (!hasCycle) {
+        merged.navLayout = [
+          {
+            label: CYCLE_NAV_GROUP.label,
+            children: CYCLE_NAV_GROUP.items.map((item) => ({
+              label: item.label,
+              target: { type: "view", viewType: item.viewType } as NavTarget,
+            })),
+          },
+          ...merged.navLayout,
+        ];
+      }
+      merged.cycleNavAdded = true;
+      this.settings = merged;
+      await this.saveSettings();
+      return;
+    }
     this.settings = merged;
   }
 

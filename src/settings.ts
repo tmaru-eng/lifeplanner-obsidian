@@ -40,6 +40,8 @@ export type WeekStart = "monday" | "sunday";
 export interface LifePlannerSettings {
   weekStart: WeekStart;
   storageDir: string;
+  cycleDir: string;
+  cycleNavAdded: boolean;
   kanbanColumns: string[];
   actionPlanMinLevel: string;
   defaultTags: string[];
@@ -64,7 +66,7 @@ type SettingsHeadingTag = "h3" | "h4";
 
 export const DASHBOARD_SECTION_TYPES: LifePlannerViewType[] = NAV_GROUPS.flatMap((group) =>
   group.items.map((item) => item.viewType)
-).filter((viewType) => viewType !== DASHBOARD_VIEW_TYPE);
+).filter((viewType) => viewType !== DASHBOARD_VIEW_TYPE && !viewType.startsWith("lifeplanner-cycle-"));
 
 const DEFAULT_DASHBOARD_SECTIONS: LifePlannerViewType[] = [
   INBOX_VIEW_TYPE,
@@ -74,6 +76,8 @@ const DEFAULT_DASHBOARD_SECTIONS: LifePlannerViewType[] = [
 export const DEFAULT_SETTINGS: LifePlannerSettings = {
   weekStart: "monday",
   storageDir: "LifePlanner",
+  cycleDir: "50_Projects/LifePlanner/サイクル",
+  cycleNavAdded: false,
   kanbanColumns: ["Backlog", "Todo", "Doing", "Done"],
   actionPlanMinLevel: "月間",
   defaultTags: ["lifeplanner"],
@@ -123,6 +127,18 @@ export class LifePlannerSettingTab extends PluginSettingTab {
         input.setValue(this.plugin.settings.storageDir);
         input.onChange(async (value) => {
           this.plugin.settings.storageDir = value.trim() || "LifePlanner";
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("サイクルのフォルダ")
+      .setDesc("サイクルタブ（目標・日次・振り返り）のフォルダです。Claude Code の skill life-cycle と同じ場所にします。")
+      .addText((input) => {
+        input.setPlaceholder("50_Projects/LifePlanner/サイクル");
+        input.setValue(this.plugin.settings.cycleDir);
+        input.onChange(async (value) => {
+          this.plugin.settings.cycleDir = value.trim() || "50_Projects/LifePlanner/サイクル";
           await this.plugin.saveSettings();
         });
       });

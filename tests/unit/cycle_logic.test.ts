@@ -1,0 +1,134 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  appendTodayTask,
+  dailyTemplate,
+  dayStats,
+  isoWeek,
+  linkTarget,
+  mondayOfIsoWeek,
+  parseDateKey,
+  parseTasks,
+  readSection,
+  shiftIsoWeek,
+  toDateKey,
+  toggleTaskLine,
+  weekOfMonth,
+} from "../../src/services/cycle_logic";
+
+const d = (s: string) => parseDateKey(s)!;
+
+test("isoWeek matches date +%G-W%V", () => {
+  assert.equal(isoWeek(d("2026-12-15")), "2026-W51");
+  assert.equal(isoWeek(d("2027-01-01")), "2026-W53");
+  assert.equal(isoWeek(d("2026-01-01")), "2026-W01");
+  assert.equal(isoWeek(d("2024-12-30")), "2025-W01");
+});
+
+test("mondayOfIsoWeek and shift", () => {
+  assert.equal(toDateKey(mondayOfIsoWeek("2026-W51")!), "2026-12-14");
+  assert.equal(toDateKey(mondayOfIsoWeek("2025-W01")!), "2024-12-30");
+  assert.equal(shiftIsoWeek("2026-W53", 1), "2027-W01");
+  assert.equal(shiftIsoWeek("2026-W01", -1), "2025-W52");
+});
+
+test("weekOfMonth", () => {
+  assert.equal(weekOfMonth(d("2026-12-15")), 3);
+  assert.equal(weekOfMonth(d("2026-12-01")), 1);
+  assert.equal(weekOfMonth(d("2026-12-07")), 2);
+  assert.equal(weekOfMonth(d("2026-06-01")), 1);
+  assert.equal(weekOfMonth(d("2026-06-08")), 2);
+  assert.equal(weekOfMonth(d("2026-12-31")), 5);
+});
+
+const sample = `---
+date: 2026-12-15
+---
+# 2026-12-15
+
+## 今日のタスク
+
+- [x] A を終える（[[X]]）
+- [ ] B を進める（[[Y|表示]]）
+
+## 持ち越し
+
+- [ ] C を調べる
+
+## ひとこと
+
+がんばった
+- [ ] ここは数えない
+`;
+
+test("parseTasks counts only task sections", () => {
+  const tasks = parseTasks(sample);
+  assert.equal(tasks.length, 3);
+  assert.deepEqual(tasks.map((t) => t.section), ["today", "today", "carried"]);
+  assert.deepEqual(tasks[1].links, ["Y"]);
+  assert.deepEqual(dayStats(tasks), { planned: 3, done: 1, rate: 33 });
+  assert.equal(readSection(sample, "ひとこと").split("\n")[0], "がんばった");
+});
+
+test("toggleTaskLine follows moved lines and rejects missing", () => {
+  const tasks = parseTasks(sample);
+  const next = toggleTaskLine(sample, tasks[2].line, "C を調べる", true)!;
+  assert.match(next, /- \[x\] C を調べる/);
+  const shifted = "\n" + sample;
+  const moved = toggleTaskLine(shifted, tasks[2].line, "C を調べる", true)!;
+  assert.match(moved, /- \[x\] C を調べる/);
+  assert.equal(toggleTaskLine(sample, 0, "存在しない", true), null);
+});
+
+test("appendTodayTask inserts after last task of section", () => {
+  const out = appendTodayTask(sample, "D をやる");
+  const lines = out.split("\n");
+  const i = lines.indexOf("- [ ] D をやる");
+  assert.equal(lines[i - 1], "- [ ] B を進める（[[Y|表示]]）");
+  const fresh = appendTodayTask(dailyTemplate("2026-12-16"), "E");
+  assert.equal(parseTasks(fresh).length, 1);
+  assert.equal(parseTasks(fresh)[0].section, "today");
+});
+
+test("linkTarget", () => {
+  assert.equal(linkTarget('[[親]]'), "親");
+  assert.equal(linkTarget("[[親|別名]]"), "親");
+  assert.equal(linkTarget("親"), "親");
+  assert.equal(linkTarget(undefined), "");
+});
+
+import { extractCandidates, markMovedLine, removeTaskLine, reviewSlot, uniqueStats } from "../../src/services/cycle_logic";
+
+test("reviewSlot puts each ISO week in one month (Thursday rule)", () => {
+  assert.deepEqual(reviewSlot(d("2026-12-28")), { month: "2026-12", week: 5 });
+  assert.deepEqual(reviewSlot(d("2027-01-03")), { month: "2026-12", week: 5 });
+  assert.deepEqual(reviewSlot(d("2027-01-04")), { month: "2027-01", week: 1 });
+  assert.deepEqual(reviewSlot(d("2026-11-30")), { month: "2026-12", week: 1 });
+  assert.deepEqual(reviewSlot(d("2026-12-15")), { month: "2026-12", week: 3 });
+});
+
+test("counting rules: indent ignored, moved counts but is not done", () => {
+  const text = "## 今日のタスク\n\n- [ ] A\n  - [ ] 子タスク\n- [>] B\n- [x] C\n";
+  const tasks = parseTasks(text);
+  assert.deepEqual(tasks.map((t) => t.text), ["A", "B", "C"]);
+  assert.equal(tasks[1].moved, true);
+  assert.deepEqual(dayStats(tasks), { planned: 3, done: 1, rate: 33 });
+});
+
+test("uniqueStats dedupes carried copies", () => {
+  const day1 = parseTasks("## 今日のタスク\n- [>] A\n- [x] B\n");
+  const day2 = parseTasks("## 持ち越し\n- [x] A\n");
+  assert.deepEqual(uniqueStats([...day1, ...day2]), { planned: 2, done: 2, rate: 100 });
+});
+
+test("move and remove lines", () => {
+  const text = "## 今日のタスク\n- [ ] A\n- [ ] B\n";
+  assert.match(markMovedLine(text, 1, "A")!, /- \[>\] A/);
+  assert.equal(removeTaskLine(text, 2, "B"), "## 今日のタスク\n- [ ] A\n");
+  assert.equal(removeTaskLine(text, 2, "Z"), null);
+});
+
+test("extractCandidates reads the task plan section", () => {
+  const goal = "# X\n\n## 1〜2日で終わる単位のタスク\n\n- 資料を読む\n- [ ] 試す\n- \n\n## メモ\n- 対象外\n";
+  assert.deepEqual(extractCandidates(goal), ["資料を読む", "試す"]);
+});

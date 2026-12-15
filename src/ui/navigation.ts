@@ -1,4 +1,8 @@
 import {
+  CYCLE_GOALS_VIEW_TYPE,
+  CYCLE_REVIEW_VIEW_TYPE,
+  CYCLE_TODAY_VIEW_TYPE,
+  CYCLE_WEEK_VIEW_TYPE,
   DASHBOARD_VIEW_TYPE,
   EXERCISES_VIEW_TYPE,
   GOAL_TASK_VIEW_TYPE,
@@ -14,7 +18,7 @@ import {
 } from "./view_types";
 import { BUILTIN_TEMPLATE_BY_ID, BUILTIN_TEMPLATE_BY_VIEW } from "../services/section_templates";
 
-export type NavGroupId = "operations" | "foundation";
+export type NavGroupId = "cycle" | "operations" | "foundation";
 
 export type NavItem = {
   label: string;
@@ -43,7 +47,19 @@ export type NavLayoutGroup = {
 
 export type NavLayout = NavLayoutGroup[];
 
+export const CYCLE_NAV_GROUP: NavGroup = {
+  id: "cycle",
+  label: "サイクル",
+  items: [
+    { label: "今日", viewType: CYCLE_TODAY_VIEW_TYPE },
+    { label: "今週", viewType: CYCLE_WEEK_VIEW_TYPE },
+    { label: "目標ボード", viewType: CYCLE_GOALS_VIEW_TYPE },
+    { label: "振り返り", viewType: CYCLE_REVIEW_VIEW_TYPE },
+  ],
+};
+
 export const NAV_GROUPS: NavGroup[] = [
+  CYCLE_NAV_GROUP,
   {
     id: "operations",
     label: "日常",
