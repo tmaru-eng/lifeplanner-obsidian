@@ -667,7 +667,13 @@ export class CycleView extends ItemView {
       .filter((g) =>
         this.kindFilter === "__all__" ? true : this.kindFilter ? g.kind === this.kindFilter : g.kind !== "小目標"
       )
-      .sort((a, b) => goalLevel(a.kind) - goalLevel(b.kind));
+      // 上位の種類から並べ、同じ種類は期限が近い順・名前順
+      .sort(
+        (a, b) =>
+          goalLevel(a.kind) - goalLevel(b.kind) ||
+          String(a.due || "9999").localeCompare(String(b.due || "9999")) ||
+          a.name.localeCompare(b.name, "ja")
+      );
     const childCount = (name: string) =>
       all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
     const head = parent.createDiv({ cls: "lp-cycle-head" });
@@ -708,25 +714,36 @@ export class CycleView extends ItemView {
         });
       }
       items.forEach((goal) => {
+        // どのカードも同じ3段（種類と状態／名前／期限と上位）にそろえる。値が無い欄も「なし」で出す
         const card = list.createDiv({ cls: "lp-cycle-goal-card" });
         const top = card.createDiv({ cls: "lp-cycle-goal-top" });
-        top.createSpan({ cls: `lp-cycle-kind is-l${goalLevel(goal.kind)}`, text: goal.kind || "種類なし" });
+        top.createSpan({ cls: "lp-cycle-kind", text: goal.kind || "種類なし" });
         const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
         title.onclick = () => void this.openFile(goal.file);
+        const meta = card.createDiv({ cls: "lp-cycle-goal-meta" });
         const left = daysUntil(goal.due, today);
-        if (left !== null && status !== "完了" && status !== "見送り") {
-          card.createDiv({
-            cls: `lp-cycle-due${left >= 0 && left <= 14 ? " is-soon" : ""}`,
-            text: dueText(left),
-          });
+        const closed = status === "完了" || status === "見送り";
+        const due = meta.createSpan({ cls: "lp-cycle-goal-chip" });
+        if (left === null) {
+          due.setText("期限なし");
+          due.addClass("is-none");
+        } else {
+          const date = String(goal.due).slice(5).replace("-", "/");
+          due.setText(closed ? `期限 ${date}` : `期限 ${date}・${dueText(left)}`);
+          if (!closed && left >= 0 && left <= 14) {
+            due.addClass("is-soon");
+          }
+          if (!closed && left < 0) {
+            due.addClass("is-over");
+          }
         }
-        if (goal.parent) {
-          const p = card.createDiv({ cls: "lp-cycle-goal-parent" });
-          p.setText(`↑ ${goal.parent}`);
+        const up = meta.createSpan({ cls: "lp-cycle-goal-chip", text: goal.parent ? `↑ ${goal.parent}` : "上位なし" });
+        if (!goal.parent) {
+          up.addClass("is-none");
         }
         const children = goal.kind === "小目標" ? 0 : childCount(goal.name);
         if (children > 0) {
-          card.createDiv({ cls: "lp-cycle-goal-parent", text: `進行中の小目標 ${children}件` });
+          meta.createSpan({ cls: "lp-cycle-goal-chip is-accent", text: `小目標 ${children}件` });
         }
         const select = top.createEl("select", { cls: "lp-cycle-status-select", attr: { "aria-label": "状態を変える" } });
         GOAL_STATUSES.forEach((s) => select.createEl("option", { value: s, text: s }));
@@ -862,15 +879,16 @@ export class CycleView extends ItemView {
         event.stopPropagation();
         void this.editDoc(path, label);
       };
-      if (type === "Mission") {
-        // 閉じていても1行目は見える
-        const first = empty ? "まだ書かれていません。「編集」から書けます。" : content.split("\n")[0].replace(/^[-*]\s*/, "");
-        summary.createDiv({ cls: "lp-cycle-mission-first", text: first });
-      }
+      // 3つとも、閉じていても1行目は見える（そろえる）
+      const firstLine = content
+        .split("\n")
+        .map((line) => line.replace(/^#+\s*|^[-*]\s*|^\d+\.\s*/, "").trim())
+        .find((line) => line.length > 0);
+      summary.createDiv({
+        cls: "lp-cycle-mission-first",
+        text: empty || !firstLine ? "まだ書かれていません。「編集」から書けます。" : firstLine,
+      });
       if (empty) {
-        if (type !== "Mission") {
-          card.createDiv({ cls: "lp-cycle-empty", text: file ? "まだ書かれていません。" : `${path} がありません。` });
-        }
         continue;
       }
       const body = card.createDiv({ cls: "lp-cycle-markdown markdown-rendered" });
