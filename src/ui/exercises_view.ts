@@ -1,4 +1,5 @@
 import { ItemView, WorkspaceLeaf } from "obsidian";
+import { fitColumn } from "./grid_columns";
 import { ExercisesService } from "../services/exercises_service";
 import { MarkdownRepository } from "../services/markdown_repository";
 import { TableSectionService } from "../services/table_section_service";
@@ -288,18 +289,7 @@ export class ExercisesView extends ItemView {
     const table = container.createEl("div", { cls: "lifeplanner-table-grid" });
     table.dataset.sectionType = sectionDef.tableType;
     table.style.gridTemplateColumns = sectionDef.columns
-      .map((column) => {
-        if (column.width) {
-          return column.width;
-        }
-        if (column.type === "checkbox") {
-          return "60px";
-        }
-        if (column.type === "select") {
-          return "120px";
-        }
-        return "minmax(160px, 1fr)";
-      })
+      .map((column) => fitColumn(column))
       .join(" ");
     const rows = await service.loadRows();
     if (rows.length === 0) {
