@@ -1,4 +1,4 @@
-import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Notice, TAbstractFile, TFile, TFolder, WorkspaceLeaf, debounce, normalizePath, setIcon } from "obsidian";
+import { FuzzySuggestModal, ItemView, MarkdownRenderer, Menu, Modal, Notice, TAbstractFile, TFile, TFolder, WorkspaceLeaf, debounce, normalizePath, setIcon } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import {
   GOAL_KINDS,
@@ -134,6 +134,16 @@ export class CycleView extends ItemView {
         enabledTemplates: this.plugin.settings.enabledTemplates,
       }
     );
+    // どのタブからでも Inbox に入れる
+    const navRow = view.querySelector(".lifeplanner-nav-primary");
+    if (navRow) {
+      const plus = navRow.createEl("button", {
+        cls: "lifeplanner-nav-tab-primary lp-nav-add",
+        attr: { type: "button", "aria-label": "Inbox に入れる" },
+      });
+      setIcon(plus, "plus");
+      plus.onclick = () => this.openCapture();
+    }
     this.bodyEl = view.createEl("div", { cls: "lp-cycle-body" });
     const onChange = (file: TAbstractFile) => {
       if (this.service.isCyclePath(file.path) && Date.now() > this.selfWriteUntil) {
@@ -373,11 +383,10 @@ export class CycleView extends ItemView {
       }
     });
 
-    // 今日のタスクの次に、約束（TODO に近い）・習慣・Inbox（ダッシュボードの役目）
-    await this.renderPromises(parent);
+    // 今日のタスクの次に、習慣・約束（毎日触るものを上に）。Inbox は件数だけ（振り分けは今週タブ）
     await this.renderHabitsToday(parent, this.date);
-    await this.renderInbox(parent, dateKey, subGoals);
-    await this.renderMonthCalendar(parent);
+    await this.renderPromises(parent);
+    await this.renderInboxCount(parent);
 
     if (daily.file) {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
@@ -578,6 +587,53 @@ export class CycleView extends ItemView {
   }
 
   private inboxOpen = false;
+
+  /** 今日タブ：Inbox の件数だけ。タップで今週タブ（振り分け）へ。 */
+  private async renderInboxCount(parent: HTMLElement): Promise<void> {
+    const n = readInbox(await this.readInboxFile()).length;
+    if (n === 0) return;
+    const b = parent.createEl("button", { cls: "lp-cycle-card lp-inbox-count" });
+    b.createSpan({ cls: "lp-cycle-card-title", text: "Inbox" });
+    b.createSpan({ cls: "lp-cycle-muted", text: `${n}件 ・ 今週タブで振り分け` });
+    const icon = b.createSpan({ cls: "lp-inbox-more" });
+    setIcon(icon, "chevron-right");
+    b.onclick = () => void this.plugin.navigateToTarget({ type: "view", viewType: "lifeplanner-cycle-week" }, this.leaf);
+  }
+
+  /** どのタブからでも Inbox に入れる（上のタブの横の「＋」）。 */
+  private openCapture(): void {
+    const view = this;
+    class Capture extends Modal {
+      onOpen() {
+        this.modalEl.addClass("lp-capture-modal");
+        this.titleEl.setText("Inbox に入れる");
+        const input = this.contentEl.createEl("input", {
+          type: "text",
+          cls: "lp-capture-input",
+          attr: { placeholder: "思いついたことを1行で（振り分けは今週タブで）" },
+        });
+        const row = this.contentEl.createDiv({ cls: "lp-capture-actions" });
+        const ok = row.createEl("button", { text: "入れる", cls: "mod-cta" });
+        const submit = async () => {
+          const text = input.value.trim();
+          if (!text) return;
+          await view.editInbox((c) => addInboxLine(c, text));
+          new Notice("Inbox に入れました");
+          this.close();
+          await view.afterWrite();
+        };
+        ok.onclick = () => void submit();
+        input.onkeydown = (event) => {
+          if (event.key === "Enter" && !event.isComposing) void submit();
+        };
+        window.setTimeout(() => input.focus(), 50);
+      }
+      onClose() {
+        this.contentEl.empty();
+      }
+    }
+    new Capture(this.app).open();
+  }
 
   private async renderInbox(parent: HTMLElement, _dateKey: string, subGoals: GoalRecord[]): Promise<void> {
     const items = readInbox(await this.readInboxFile());
@@ -1010,19 +1066,22 @@ export class CycleView extends ItemView {
   private scrollToTop = false;
   private calendarMonth: Date | null = null;
 
-  private async renderMonthCalendar(parent: HTMLElement): Promise<void> {
-    const base = this.calendarMonth ?? new Date(this.date.getFullYear(), this.date.getMonth(), 1);
+  private async renderMonthCalendar(parent: HTMLElement, inReview = false): Promise<void> {
+    const [ry, rm] = this.month.split("-").map(Number);
+    const base = inReview
+      ? new Date(ry, rm - 1, 1)
+      : this.calendarMonth ?? new Date(this.date.getFullYear(), this.date.getMonth(), 1);
     const card = parent.createEl("details", { cls: "lp-cycle-card lp-cal-card" });
-    card.open = this.calendarOpen;
+    card.open = inReview || this.calendarOpen;
     const summary = card.createEl("summary", { cls: "lp-cal-summary" });
     summary.createSpan({ cls: "lp-cycle-card-title", text: "カレンダー" });
     summary.createSpan({ cls: "lp-cycle-muted", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
     card.addEventListener("toggle", () => {
-      if (card.open === this.calendarOpen) return;
+      if (inReview || card.open === this.calendarOpen) return;
       this.calendarOpen = card.open;
       if (card.open) void this.render();
     });
-    if (!this.calendarOpen) return;
+    if (!card.open) return;
 
     const nav = card.createDiv({ cls: "lp-cal-nav" });
     const prev = nav.createEl("button", { attr: { "aria-label": "前の月" } });
@@ -1031,6 +1090,10 @@ export class CycleView extends ItemView {
     const next = nav.createEl("button", { attr: { "aria-label": "次の月" } });
     setIcon(next, "chevron-right");
     const move = (n: number) => {
+      if (inReview) {
+        this.moveMonth(n);
+        return;
+      }
       this.calendarMonth = new Date(base.getFullYear(), base.getMonth() + n, 1);
       void this.render();
     };
@@ -1093,6 +1156,11 @@ export class CycleView extends ItemView {
         marks.createSpan({ cls: `lp-cal-dot is-habit${habit.done >= habit.total ? " is-full" : ""}` });
       }
       cell.onclick = () => {
+        if (inReview) {
+          // 振り返りから：その日の「今日」を開く
+          void this.openToday(d);
+          return;
+        }
         this.calendarMonth = new Date(d.getFullYear(), d.getMonth(), 1);
         // その日のタスクが見えるよう、描き直したら上へ戻す
         this.scrollToTop = true;
@@ -1288,6 +1356,9 @@ export class CycleView extends ItemView {
         };
       });
     }
+
+    // 週の計画のときに Inbox をまとめて振り分ける
+    await this.renderInbox(parent, toDateKey(new Date()), current);
 
     this.renderAddSubGoal(parent, goals, this.plugin.settings.useRoles ? roles : null);
   }
@@ -1909,6 +1980,9 @@ export class CycleView extends ItemView {
       },
       "今月"
     );
+
+    // 月のカレンダー（日ごとのタスクと習慣の記録）
+    await this.renderMonthCalendar(parent, true);
 
     // 直近4週の数字
     const table = parent.createDiv({ cls: "lp-cycle-card" });
