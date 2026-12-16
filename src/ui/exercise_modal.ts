@@ -242,9 +242,17 @@ export class ExerciseModal extends Modal {
       };
       setSaved(initial);
       row.createSpan({ cls: "lp-ex-dot" });
-      const input = row.createEl("input", { type: "text", attr: { placeholder: "1つ書く" } });
+      // 長い文も読めるように、1行の textarea を中身に合わせて伸ばす（改行は入れない。Enter で次の行）
+      const input = row.createEl("textarea", { attr: { placeholder: "1つ書く", rows: "1" } });
       input.value = initial ?? "";
+      const grow = () => {
+        input.style.height = "auto";
+        input.style.height = `${input.scrollHeight}px`;
+      };
+      window.requestAnimationFrame(grow);
       input.oninput = () => {
+        if (/[\r\n]/.test(input.value)) input.value = input.value.replace(/[\r\n]+/g, " ");
+        grow();
         const after = input.value;
         // 書く直前の saved を使う（前の書き込みが終わってから決める）。saved は書けたあとに変える
         this.enqueue(id, {

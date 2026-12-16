@@ -166,3 +166,57 @@ export function removeHabitRow(content: string, title: string): string | null {
   }
   return null;
 }
+
+/** 以前の週間計画の画面で書いた振り返り・一言メモ（読むだけ）。中身のある小見出しだけ返す。 */
+export interface OldWeekNote {
+  section: string;
+  label: string;
+  items: string[];
+}
+
+const OLD_WEEK_SECTIONS = ["今週の振り返り", "日付ごとの一言メモ欄"];
+
+export function readOldWeekNotes(content: string): OldWeekNote[] {
+  const out: OldWeekNote[] = [];
+  let section: string | null = null;
+  let current: OldWeekNote | null = null;
+  let fence: string | null = null;
+  const flush = () => {
+    if (current && current.items.length > 0) out.push(current);
+    current = null;
+  };
+  for (const line of content.split("\n")) {
+    const f = line.match(/^\s*(`{3,}|~{3,})/);
+    if (f) {
+      if (fence === null) fence = f[1];
+      else if (f[1][0] === fence[0] && f[1].length >= fence.length && line.trim() === f[1]) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    if (fence === null) {
+      const h2 = line.match(/^ {0,3}##\s+(.+?)\s*$/);
+      if (h2) {
+        flush();
+        section = OLD_WEEK_SECTIONS.includes(h2[1]) ? h2[1] : null;
+        if (section) current = { section, label: "", items: [] };
+        continue;
+      }
+      if (/^ {0,3}#\s/.test(line)) {
+        flush();
+        section = null;
+        continue;
+      }
+      const h3 = section ? line.match(/^ {0,3}###\s+(.+?)\s*$/) : null;
+      if (h3 && section) {
+        flush();
+        current = { section, label: h3[1], items: [] };
+        continue;
+      }
+    }
+    if (!section || !current) continue;
+    const text = line.replace(/^\s*[-*]\s*(\[[ xX>]\]\s*)?/, "").trim();
+    if (text) current.items.push(text);
+  }
+  flush();
+  return out;
+}

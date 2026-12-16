@@ -3483,7 +3483,9 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
 }
 .lp-ex-list { display: flex; flex-direction: column; gap: 6px; }
 .lp-ex-item { display: flex; align-items: center; gap: 8px; }
-.lp-ex-item input { flex: 1 1 auto; border-radius: 10px; height: 40px; }
+.lp-ex-item textarea { flex: 1 1 auto; min-width: 0; border-radius: 10px; min-height: 40px; resize: none; overflow: hidden; line-height: 1.45; padding-top: 9px; padding-bottom: 9px; }
+.lp-ex-item { align-items: flex-start; }
+.lp-ex-item .lp-ex-dot { margin-top: 16px; }
 .lp-ex-dot {
   width: 8px;
   height: 8px;
@@ -3920,3 +3922,10 @@ body.is-mobile .lp-cycle-body::after {
   display: block;
   height: calc(env(safe-area-inset-bottom, 0px) + 50px);
 }
+
+/* かんばん：空の「進行中」「やる」は見出しだけの細い帯にする（プールを上に寄せる） */
+.lp-board-col.is-empty { padding-top: 4px; padding-bottom: 4px; opacity: 0.75; }
+.lp-board-col.is-empty > summary { min-height: 28px; }
+.lp-oldweek-card > summary { cursor: pointer; list-style: none; flex-wrap: wrap; }
+.lp-oldweek-card > summary::-webkit-details-marker { display: none; }
+.lp-oldweek-note ul { margin: 2px 0 8px; padding-left: 1.2em; }

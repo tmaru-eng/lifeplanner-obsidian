@@ -18,7 +18,8 @@ export const FOUNDATION_COLUMNS: Record<FoundationKind, FoundationColumn[]> = {
     { label: "説明文", type: "text", placeholder: "どういう意味で大事か" },
   ],
   "Have Do Be": [
-    { label: "種別", type: "select", options: ["", "Have", "Do", "Be"] },
+    // 空は Have（以前の画面は空の種別を Have と表示していた）
+    { label: "種別", type: "select", options: ["Have", "Do", "Be"] },
     { label: "内容", type: "text", placeholder: "持ちたいもの・したいこと・ありたい姿" },
   ],
 };

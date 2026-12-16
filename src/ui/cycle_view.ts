@@ -35,7 +35,7 @@ import { NavTarget, renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath, resolveWeeklyPlanPath } from "../storage/path_resolver";
 import { InboxLine, addInboxLine, readInbox, removeInboxLine, renameInboxLine } from "../services/inbox_doc";
 import { appendCandidate } from "../services/goal_doc";
-import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
+import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, readOldWeekNotes, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
 import { setMonthTheme, setRoles } from "../services/shared_doc";
 import { PromiseRow, addPromiseRow, readPromises, setPromiseDone } from "../services/promise_doc";
 import { TableSpec, addTableRow, readTableRows, removeTableRow, updateTableRow } from "../services/table_doc";
@@ -524,9 +524,12 @@ export class CycleView extends ItemView {
     const board = parent.createDiv({ cls: "lp-task-board" });
     columns.forEach(([status, label, defaultOpen]) => {
       const items = shown.filter((t) => t.status === status);
-      const col = board.createEl("details", { cls: `lp-cycle-card lp-board-col is-${status}` });
-      col.open = settings.taskBoardOpen[status] ?? defaultOpen;
+      // 空の「進行中」「やる」は見出しだけにして、プールを上に寄せる（スマホで画面の外に出ないように）
+      const emptyAuto = items.length === 0 && status !== "pool";
+      const col = board.createEl("details", { cls: `lp-cycle-card lp-board-col is-${status}${emptyAuto ? " is-empty" : ""}` });
+      col.open = emptyAuto ? false : (settings.taskBoardOpen[status] ?? defaultOpen);
       col.addEventListener("toggle", () => {
+        if (emptyAuto) return;
         settings.taskBoardOpen = { ...settings.taskBoardOpen, [status]: col.open };
         void this.plugin.saveSettings();
       });
@@ -543,12 +546,16 @@ export class CycleView extends ItemView {
         const card = list.createEl("button", { cls: "lp-board-card" });
         card.createDiv({ cls: "lp-board-card-text", text: task.text });
         card.createDiv({ cls: "lp-board-card-goal", text: task.goal ? task.goal.name : "目標なし" });
-        card.onclick = (event) => this.taskBoardMenu(task, event);
+        card.onclick = async (event) => {
+          // 押したときの今日の日次で、もう入っているかを見る（日付をまたいでも古い判定を使わない）
+          const today = (await this.service.readDaily(toDateKey(new Date()))).tasks;
+          this.taskBoardMenu(task, event, today.some((t) => !t.moved && this.sameTask(t.text, task)));
+        };
       });
     });
   }
 
-  private taskBoardMenu(task: BoardTask, event: MouseEvent): void {
+  private taskBoardMenu(task: BoardTask, event: MouseEvent, inToday = false): void {
     const menu = new Menu();
     const setStatus = async (status: TaskStatus) => {
       const ok = await this.editPool(task.path, (c) => setPoolTaskStatus(c, task.heading, task, status));
@@ -557,7 +564,7 @@ export class CycleView extends ItemView {
       else if (task.status === "done") await this.checkTodayTask(task, false);
       await this.afterWrite();
     };
-    if (task.status !== "done") {
+    if (task.status !== "done" && !inToday) {
       menu.addItem((i) =>
         i
           .setTitle("今日のタスクに入れる")
@@ -1061,10 +1068,12 @@ export class CycleView extends ItemView {
       card.createDiv({ cls: "lp-cycle-muted", text: "空です。思いついたことは上の「＋」から入れられます" });
       return;
     }
-    card.createDiv({ cls: "lp-cycle-muted", text: "タップして振り分け（週の1on1で Claude も手伝います）" });
+    card.createDiv({ cls: "lp-cycle-muted", text: "新しい順。タップして振り分け（週の1on1で Claude も手伝います）" });
     const list = card.createDiv({ cls: "lp-inbox-list" });
     const LIMIT = 3;
-    const shown = this.inboxOpen ? items : items.slice(0, LIMIT);
+    // 新しく入れたものから見せる（md は古い順のまま）
+    const ordered = [...items].reverse();
+    const shown = this.inboxOpen ? ordered : ordered.slice(0, LIMIT);
     shown.forEach((item) => {
       const b = list.createEl("button", { cls: "lp-inbox-item" });
       b.createSpan({ cls: "lp-inbox-text", text: item.text });
@@ -1566,7 +1575,8 @@ export class CycleView extends ItemView {
     card.open = inReview || this.calendarOpen;
     const summary = card.createEl("summary", { cls: "lp-cal-summary" });
     summary.createSpan({ cls: "lp-cycle-card-title", text: "カレンダー" });
-    summary.createSpan({ cls: "lp-cycle-muted", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
+    // 振り返りタブでは上の見出しに月と ‹ › があるので、ここでは繰り返さない
+    if (!inReview) summary.createSpan({ cls: "lp-cycle-muted", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
     card.addEventListener("toggle", () => {
       if (inReview || card.open === this.calendarOpen) return;
       this.calendarOpen = card.open;
@@ -1575,6 +1585,7 @@ export class CycleView extends ItemView {
     if (!card.open) return;
 
     const nav = card.createDiv({ cls: "lp-cal-nav" });
+    if (inReview) nav.style.display = "none";
     const prev = nav.createEl("button", { attr: { "aria-label": "前の月" } });
     setIcon(prev, "chevron-left");
     nav.createSpan({ cls: "lp-cal-title", text: `${base.getFullYear()}年${base.getMonth() + 1}月` });
@@ -1891,7 +1902,30 @@ export class CycleView extends ItemView {
     // 週の計画のときに Inbox をまとめて振り分ける
     await this.renderInbox(parent, toDateKey(new Date()), current);
 
+    // 以前の週間計画の画面で書いた振り返り・一言メモ（あるときだけ。読むだけ）
+    await this.renderOldWeekNotes(parent, monday);
+
     this.renderAddSubGoal(parent, goals, this.plugin.settings.useRoles ? roles : null);
+  }
+
+  private async renderOldWeekNotes(parent: HTMLElement, monday: Date): Promise<void> {
+    const path = resolveWeeklyPlanPath(monday, this.plugin.settings.storageDir);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const notes = readOldWeekNotes(await this.app.vault.cachedRead(file));
+    if (notes.length === 0) return;
+    const card = parent.createEl("details", { cls: "lp-cycle-card lp-oldweek-card" });
+    const summary = card.createEl("summary", { cls: "lp-cycle-card-head" });
+    summary.createSpan({ cls: "lp-cycle-card-title", text: "以前の画面のメモ" });
+    summary.createSpan({ cls: "lp-cycle-muted", text: "週間計画の振り返り・一言メモ（読むだけ）" });
+    notes.forEach((n) => {
+      const box = card.createDiv({ cls: "lp-oldweek-note" });
+      box.createDiv({ cls: "lp-cycle-muted", text: n.section === "今週の振り返り" ? n.label || "振り返り" : n.label ? `${n.label}曜のメモ` : "一言メモ" });
+      const ul = box.createEl("ul");
+      n.items.forEach((t) => ul.createEl("li", { text: t }));
+    });
+    const open = card.createEl("a", { cls: "lp-cycle-link", text: "md で開く" });
+    open.onclick = () => void this.openFile(file);
   }
 
   private renderWeekStripFor(parent: HTMLElement, dailies: DailyRecord[]): void {
@@ -2795,7 +2829,7 @@ export class CycleView extends ItemView {
       if (!setting) return;
       setting.open();
       setting.openTabById(this.plugin.manifest.id);
-      new Notice("「タブ/テンプレート設定」でシート（自作の表）を作れます");
+      new Notice("下の「シート（自作の表）とタブの並び」を開くと、シートを作れます", 8000);
     };
   }
 
@@ -3024,8 +3058,20 @@ export class CycleView extends ItemView {
       columns.forEach((col, i) => {
         if (col.type === "select") {
           const select = el.createEl("select", { cls: "lp-cycle-fd-select", attr: { "aria-label": col.label } });
-          (col.options ?? []).forEach((opt) => select.createEl("option", { value: opt, text: opt || "—" }));
-          select.value = row[i] ?? "";
+          const opts = col.options ?? [];
+          opts.forEach((opt) => select.createEl("option", { value: opt, text: opt || "—" }));
+          const cur = row[i] ?? "";
+          const match = opts.find((o) => o.toLowerCase() === cur.trim().toLowerCase());
+          if (match) {
+            select.value = match;
+          } else if (cur.trim()) {
+            // 知らない値は消さずに選べるようにしておく
+            select.createEl("option", { value: cur, text: cur });
+            select.value = cur;
+          } else {
+            // 空は最初の選択肢として見せる（md は選び直すまで空のまま。以前の画面と同じ）
+            select.value = opts[0] ?? "";
+          }
           select.onchange = () => {
             row[i] = select.value;
             saveSoon();
@@ -3085,10 +3131,11 @@ export class CycleView extends ItemView {
   }
 }
 
-/** Have/Do/Be の種別をそろえる（大文字小文字の違いは同じ、知らない値は未分類）。 */
+/** Have/Do/Be の種別をそろえる（大文字小文字の違いは同じ、空は Have、知らない値は未分類）。
+ * 以前の画面は種別が空の行を Have と表示していたので、空は Have として数える。 */
 function hdbKey(value: string): string {
   const v = (value || "").trim().toLowerCase();
-  return v === "have" ? "Have" : v === "do" ? "Do" : v === "be" ? "Be" : "";
+  return v === "have" || v === "" ? "Have" : v === "do" ? "Do" : v === "be" ? "Be" : "";
 }
 
 /** Have/Do/Be のまとまり：[種別の値, 見出し, 説明] */
