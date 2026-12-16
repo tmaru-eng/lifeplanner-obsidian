@@ -3940,3 +3940,13 @@ body.is-mobile .lp-cycle-body::after {
 }
 .lp-cycle-body button.lp-cycle-tree-toggle svg,
 .lp-cycle-body button.lp-cycle-tree-more svg { flex: none; }
+
+/* 目標の木：親目標で絞ったときのパンくず（折り返して横にはみ出さない） */
+.lp-goal-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0 10px; }
+.lp-cycle-body button.lp-goal-crumb { padding: 2px 10px; height: auto; min-height: 30px; border-radius: 999px; font-size: 0.9em; max-width: 100%; white-space: normal; text-align: left; }
+.lp-goal-crumb.is-current { font-weight: 600; padding: 2px 4px; }
+.lp-goal-crumb-sep { color: var(--text-faint); }
+.lp-cycle-tree-name.is-drill { cursor: pointer; }
+.lp-cycle-tree-name.is-drill::after { content: " ›"; color: var(--text-faint); font-weight: 400; }
+.lp-cycle-tree-name.is-root { cursor: pointer; }
+.lp-cycle-tree-name.is-root::before { content: "‹ "; color: var(--text-faint); font-weight: 400; }
