@@ -16,6 +16,7 @@ import {
   parseTasks,
   readSection,
   appendCarriedTask,
+  hasOpenTask,
   taskLineIndex,
   writeSection,
   safeFileName,
@@ -170,7 +171,7 @@ export class CycleService {
     // 子の parent と日次タスクのリンクは名前でたどるので、Obsidian のリンク更新が切れていても必ず直す
     // 途中で失敗しても残りは続け、直せなかったものを知らせる
     const failed: string[] = [];
-    for (const child of this.listGoals().filter((g) => g.parent === oldName)) {
+    for (const child of this.listGoals().filter((g) => g.parent === oldName && !isConflictCopy(g.file.basename))) {
       // 書く直前に確かめ、まだ古い名前を指しているときだけ直す
       await queued(child.file.path, () =>
         this.app.fileManager.processFrontMatter(child.file, (fm: Record<string, unknown>) => {
@@ -182,7 +183,8 @@ export class CycleService {
     }
     const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const link = new RegExp(`\\[\\[${escaped}(?=[\\]|#])`, "g");
-    for (const daily of this.filesIn("daily")) {
+    // 正規の日次（YYYY-MM-DD.md）だけ。iCloud の衝突コピー（「… 2.md」など）は証拠として触らない（#36）
+    for (const daily of this.filesIn("daily").filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.basename))) {
       const text = await this.app.vault.cachedRead(daily);
       if (link.test(text)) {
         link.lastIndex = 0;
@@ -347,16 +349,23 @@ export class CycleService {
     });
   }
 
-  async addTask(dateKey: string, text: string): Promise<void> {
+  /** 今日のタスクに足す。同じ文（明日へ以外）がもうあれば足さずに false（#41） */
+  async addTask(dateKey: string, text: string): Promise<boolean> {
     const path = this.path("daily", dateKey);
-    await queued(path, async () => {
+    return queued(path, async () => {
       const existing = this.app.vault.getAbstractFileByPath(path);
       if (existing instanceof TFile) {
-        await this.app.vault.process(existing, (content) => appendTodayTask(content, text));
-        return;
+        let added = false;
+        await this.app.vault.process(existing, (content) => {
+          if (hasOpenTask(content, text)) return content;
+          added = true;
+          return appendTodayTask(content, text);
+        });
+        return added;
       }
       await this.ensureFolder(path);
       await this.app.vault.create(path, appendTodayTask(dailyTemplate(dateKey), text));
+      return true;
     });
   }
 

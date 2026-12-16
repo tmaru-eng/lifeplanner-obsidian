@@ -124,8 +124,36 @@ export class CycleView extends ItemView {
   private rendering = false;
   private pending = false;
   private selfWriteUntil = 0;
-  private refresh = debounce(() => void this.render(), 300, true);
+  /**
+   * ほかの端末・Claude の変更で描き直す。入力中（文字が入っている欄にいる）なら、
+   * 描き直すと入力が消えるので、欄を離れるまで待つ（#38）。
+   */
+  private refresh = debounce(() => {
+    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    const typing =
+      active &&
+      this.bodyEl?.contains(active) &&
+      (active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && (active as HTMLInputElement).type === "text")) &&
+      active.value.trim() !== "";
+    if (typing) {
+      if (!this.waitingBlur) {
+        this.waitingBlur = true;
+        active.addEventListener(
+          "blur",
+          () => {
+            this.waitingBlur = false;
+            window.setTimeout(() => this.refresh(), 100);
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
+    void this.render();
+  }, 300, true);
+  private waitingBlur = false;
   private refocusAdd = false;
+  private addDraft = "";
 
   constructor(leaf: WorkspaceLeaf, plugin: LifePlannerPlugin, mode: CycleMode) {
     super(leaf);
@@ -230,6 +258,9 @@ export class CycleView extends ItemView {
         await this.renderReview(fragment);
       }
       this.renderConflicts(fragment);
+      // 衝突の知らせは見落とさないよう、見出しのすぐ下へ（#36）
+      const alert = fragment.querySelector(".lp-cycle-alert");
+      if (alert && fragment.children.length > 1) fragment.insertBefore(alert, fragment.children[1]);
       body.empty();
       body.appendChild(fragment);
       this.contentEl.scrollTop = this.scrollToTop ? 0 : scroll;
@@ -311,19 +342,14 @@ export class CycleView extends ItemView {
     };
   }
 
-  /** 土台の md をそのまま開く。無ければここで初めて作る（書くつもりで押したとき） */
+  /** 土台の md をそのまま開く。無ければ作らない（開いただけで作らない決まり。#39） */
   private async editDoc(path: string, label: string): Promise<void> {
-    let file = this.app.vault.getAbstractFileByPath(path);
-    if (!file) {
-      const dir = path.split("/").slice(0, -1).join("/");
-      if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
-        await this.app.vault.createFolder(dir);
-      }
-      file = await this.app.vault.create(path, `# ${label}\n\n`);
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      new Notice(`${label}の md はまだありません。画面で書くと、そのときに作ります`);
+      return;
     }
-    if (file instanceof TFile) {
-      await this.openFile(file);
-    }
+    await this.openFile(file);
   }
 
   private async openFile(file: TFile): Promise<void> {
@@ -395,10 +421,12 @@ export class CycleView extends ItemView {
     const heading = g ? GOAL_TASK_HEADING : FREE_TASK_HEADING;
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
-    const hit = readPoolTasks(await this.app.vault.cachedRead(file), heading).find(
-      (t) => t.text === text && t.status === "pool"
-    );
-    if (hit) await this.editPool(path, (c) => setPoolTaskStatus(c, heading, hit, "todo"));
+    const hits = readPoolTasks(await this.app.vault.cachedRead(file), heading).filter((t) => t.text === text);
+    // 同じ名前が2つ以上あるときはどれか分からないので触らない（#41）
+    if (hits.length === 1 && hits[0].status === "pool") {
+      const hit = hits[0];
+      await this.editPool(path, (c) => setPoolTaskStatus(c, heading, hit, "todo"));
+    }
   }
 
   /** 今日のタスクのチェックを、プールの同じタスクにも反映する */
@@ -604,8 +632,9 @@ export class CycleView extends ItemView {
   private async checkTodayTask(task: BoardTask, done: boolean): Promise<void> {
     const daily = await this.service.readDaily(toDateKey(new Date()));
     if (!daily.file) return;
-    const hit = daily.tasks.find((t) => !t.moved && t.done !== done && this.sameTask(t.text, task));
-    if (hit) await this.service.toggleTask(daily.file, hit, done);
+    // 今日に同じタスクがちょうど1つのときだけ合わせる（#41）
+    const same = daily.tasks.filter((t) => !t.moved && this.sameTask(t.text, task));
+    if (same.length === 1 && same[0].done !== done) await this.service.toggleTask(daily.file, same[0], done);
   }
 
   // ---------- 今日 ----------
@@ -808,20 +837,42 @@ export class CycleView extends ItemView {
       type: "text",
       attr: { placeholder: "1〜2日で終わるタスクを追加" },
     });
+    // 書きかけは描き直しても残す（同期や保存失敗で消さない。PR #48 レビュー）
+    input.value = this.addDraft;
+    input.addEventListener("input", () => {
+      this.addDraft = input.value;
+    });
     const select = row.createEl("select");
     select.createEl("option", { value: "", text: "小目標なし" });
     subGoals.forEach((goal) => select.createEl("option", { value: goal.name, text: goal.name }));
     const button = row.createEl("button", { text: "追加", cls: "mod-cta" });
+    let busy = false;
     const submit = async (value: string, goal: string) => {
       const trimmed = value.trim();
-      if (!trimmed) {
+      if (!trimmed || busy) {
         return;
       }
-      await this.service.addTask(dateKey, goal ? `${trimmed}（[[${goal}]]）` : trimmed);
-      await this.markPoolTodo(trimmed, goal);
-      input.value = "";
-      this.refocusAdd = true;
-      await this.afterWrite();
+      // 保存中は次を受け付けない（連打で二重にしない。#41）
+      busy = true;
+      add.addClass("is-busy");
+      input.readOnly = true;
+      try {
+        const added = await this.service.addTask(dateKey, goal ? `${trimmed}（[[${goal}]]）` : trimmed);
+        if (!added) new Notice("同じタスクがもうこの日にあります（まだ済んでいないもの）");
+        else await this.markPoolTodo(trimmed, goal);
+        // 入力欄から足したときだけ欄を空にする（チップから足したときは書きかけを残す）
+        if (input.value.trim() === trimmed) {
+          input.value = "";
+          this.addDraft = "";
+        }
+        this.refocusAdd = true;
+      } catch (error) {
+        new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        busy = false;
+        input.readOnly = false;
+        await this.afterWrite();
+      }
     };
     button.onclick = () => void submit(input.value, select.value);
     input.onkeydown = (event) => {
@@ -1067,7 +1118,9 @@ export class CycleView extends ItemView {
     const menu = new Menu();
     menu.addItem((m) =>
       m.setTitle("今日やる").setIcon("check-square").onClick(() =>
-        void run("今日のタスクにしました", `日次 ${today}`, () => this.service.addTask(today, item.text))
+        void run("今日のタスクにしました", `日次 ${today}`, async () => {
+          await this.service.addTask(today, item.text);
+        })
       )
     );
     if (subGoals.length > 0) {
@@ -1429,26 +1482,38 @@ export class CycleView extends ItemView {
   private renderHabitEditor(card: HTMLElement, habits: Habit[], weekFile: TFile | null): void {
     card.createDiv({ cls: "lp-cycle-muted", text: "変えると、この週と来週以降の習慣に入ります（前の週の記録はそのまま）" });
     const titles = habits.map((h) => h.title);
-    const apply = async (fn: (content: string) => string | null, label: string) => {
-      // 画面に出ている習慣（共通の習慣から出したものも含む）を表に入れてから変える
-      let missed = 0;
-      const step = (c: string) => {
-        const base = titles.reduce((acc, t) => addHabitRow(acc, t) ?? acc, ensureHabitTable(c, titles));
-        const next = fn(base);
-        if (next === null) {
-          missed += 1;
-          return c;
-        }
-        return next;
+    const apply = async (fn: (content: string) => string | null, label: string, target?: string) => {
+      // 表が無ければ画面の習慣で作る。表があるときは、変える習慣だけを（無ければ）足してから変える。
+      // ほかの習慣は足さない（ほかの端末で外した習慣を戻さないため。#37）
+      const step = (c: string): string | null => {
+        let base = ensureHabitTable(c, titles);
+        // 表が空（まだこの週に写していない）なら画面の習慣を写す。あれば変える習慣だけ足す
+        if (readHabits(base).length === 0) base = titles.reduce((acc, t) => addHabitRow(acc, t) ?? acc, base);
+        else if (target) base = addHabitRow(base, target) ?? base;
+        return fn(base);
       };
       try {
-        if (weekFile) await this.app.vault.process(weekFile, step);
-        await this.editShared(step);
-        if (missed > 0) {
+        // 先に両方を読んで確かめ、どちらかで変えられないなら、どちらにも書かない（#37）
+        const sharedFile = this.app.vault.getAbstractFileByPath(this.sharedPath());
+        const weekNow = weekFile ? await this.app.vault.read(weekFile) : null;
+        const sharedNow = sharedFile instanceof TFile ? await this.app.vault.read(sharedFile) : null;
+        if ((weekNow !== null && step(weekNow) === null) || (sharedNow !== null && step(sharedNow) === null)) {
           new Notice("変えられませんでした（同じ名前の習慣がある、または ほかで変わっていた）");
-        } else {
-          new Notice(label);
+          await this.afterWrite();
+          return;
         }
+        let missed = 0;
+        const write = (c: string) => {
+          const next = step(c);
+          if (next === null) {
+            missed += 1;
+            return c;
+          }
+          return next;
+        };
+        if (weekFile) await this.app.vault.process(weekFile, write);
+        await this.editShared(write);
+        new Notice(missed > 0 ? "片方だけ変わりました。週間共有とこの週の md を見比べてください" : label);
       } catch (error) {
         new Notice(error instanceof Error ? error.message : String(error));
       }
@@ -1461,13 +1526,13 @@ export class CycleView extends ItemView {
       input.onchange = () => {
         const next = input.value.trim();
         if (!next || next === h.title) return;
-        void apply((c) => renameHabitRow(c, h.title, next), `「${next}」に変えました`);
+        void apply((c) => renameHabitRow(c, h.title, next), `「${next}」に変えました`, h.title);
       };
       const del = row.createEl("button", { cls: "lp-habit-del", attr: { "aria-label": `${h.title} を消す` } });
       setIcon(del, "trash-2");
       del.onclick = () => {
         if (!window.confirm(`習慣「${h.title}」を外しますか？（この週のチェックも消えます。前の週の記録は残ります）`)) return;
-        void apply((c) => removeHabitRow(c, h.title), `「${h.title}」を外しました`);
+        void apply((c) => removeHabitRow(c, h.title), `「${h.title}」を外しました`, h.title);
       };
     });
     const addRow = card.createDiv({ cls: "lp-cycle-add-row" });

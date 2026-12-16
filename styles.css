@@ -3908,3 +3908,6 @@ button.lp-note-card {
 }
 .lp-note-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-ui-small); }
 .lp-note-text.is-empty { color: var(--text-faint); }
+
+/* 保存中は追加欄を押せなくする（#41） */
+.lp-cycle-add.is-busy { opacity: 0.6; pointer-events: none; }

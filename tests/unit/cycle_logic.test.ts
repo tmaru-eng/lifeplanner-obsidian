@@ -186,3 +186,13 @@ test("済みの行は明日へにしない", () => {
   assert.equal(markMoved("## 今日のタスク\n- [x] a\n", 1, "a"), null);
   assert.equal(markMoved("## 今日のタスク\n- [ ] a\n", 1, "a"), "## 今日のタスク\n- [>] a\n");
 });
+
+import { hasOpenTask } from "../../src/services/cycle_logic";
+
+test("同じタスクがもうあるか（明日へ送ったものは除く）（#41）", () => {
+  const c = "## 今日のタスク\n- [ ] a\n- [>] b\n## 持ち越し\n- [x] c\n";
+  assert.equal(hasOpenTask(c, "a"), true);
+  assert.equal(hasOpenTask(c, "b"), false);
+  assert.equal(hasOpenTask(c, "c"), false);
+  assert.equal(hasOpenTask(c, "d"), false);
+});
