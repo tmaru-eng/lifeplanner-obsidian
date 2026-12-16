@@ -62,6 +62,12 @@ export interface LifePlannerSettings {
   useRoles: boolean;
   /** 目標タブの階層で開いている・閉じている目標（名前 → 開いているか）。端末ごとに残る */
   goalTreeOpen: Record<string, boolean>;
+  /** 今日タブで「今日」と「タスク全体（かんばん）」のどちらを出すか */
+  todayMode: "today" | "board";
+  /** かんばんの列の開閉（pool / todo / doing / done → 開いているか） */
+  taskBoardOpen: Record<string, boolean>;
+  /** かんばんの絞り込み（"" すべて、"__week__" 今週の小目標、"__none__" 目標なし、それ以外は目標の名前） */
+  taskBoardFilter: string;
 }
 
 export type CustomExerciseKind = "pairs" | "qa" | "list";
@@ -102,6 +108,9 @@ export const DEFAULT_SETTINGS: LifePlannerSettings = {
   showDashboardCalendar: true,
   useRoles: false,
   goalTreeOpen: {},
+  todayMode: "today",
+  taskBoardOpen: {},
+  taskBoardFilter: "",
 };
 
 export class LifePlannerSettingTab extends PluginSettingTab {

@@ -40,6 +40,18 @@ import { setMonthTheme } from "../services/shared_doc";
 import { PromiseRow, addPromiseRow, readPromises, setPromiseDone } from "../services/promise_doc";
 import { TableSpec, addTableRow, readTableRows, removeTableRow, updateTableRow } from "../services/table_doc";
 import { RowEditModal } from "./row_edit_modal";
+import {
+  FREE_TASK_HEADING,
+  GOAL_TASK_HEADING,
+  PoolTask,
+  TaskStatus,
+  addPoolTask,
+  readPoolTasks,
+  removePoolTask,
+  renamePoolTask,
+  setPoolTaskStatus,
+  splitDailyTask,
+} from "../services/task_pool";
 import { parseWeeklyShared, serializeWeeklyShared } from "../services/weekly_shared_io";
 import { serializeWeeklyPlan } from "../services/weekly_plan_io";
 import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
@@ -71,6 +83,8 @@ const MODE_TITLE: Record<CycleMode, string> = {
 };
 
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
+type BoardTask = PoolTask & { goal: GoalRecord | null; path: string; heading: string };
+
 /** 別のタブへ移ったあと、描き終えたら下げる先（今日の Inbox 件数 → 今週の振り分け） */
 let pendingScroll: string | null = null;
 
@@ -325,6 +339,273 @@ export class CycleView extends ItemView {
     return goals.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.week === week);
   }
 
+  // ---------- タスク全体（かんばん） ----------
+
+  private freeTaskPath(): string {
+    return normalizePath(`${this.service.root}/タスク.md`);
+  }
+
+  /** プールのタスクを全部集める（進行中の目標のタスク案 ＋ 目標なしのタスク.md） */
+  private async collectPool(): Promise<BoardTask[]> {
+    const out: BoardTask[] = [];
+    const goals = this.service.listGoals().filter((g) => g.status === "進行中");
+    for (const goal of goals) {
+      const content = await this.app.vault.cachedRead(goal.file);
+      readPoolTasks(content, GOAL_TASK_HEADING).forEach((t) =>
+        out.push({ ...t, goal, path: goal.file.path, heading: GOAL_TASK_HEADING })
+      );
+    }
+    const free = this.app.vault.getAbstractFileByPath(this.freeTaskPath());
+    if (free instanceof TFile) {
+      readPoolTasks(await this.app.vault.cachedRead(free), FREE_TASK_HEADING).forEach((t) =>
+        out.push({ ...t, goal: null, path: free.path, heading: FREE_TASK_HEADING })
+      );
+    }
+    return out;
+  }
+
+  /** タスクの md を書き換える（無ければ create=true のときだけ作る）。書けなければ false */
+  private async editPool(path: string, fn: (c: string) => string | null, create = false): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    let ok = true;
+    if (file instanceof TFile) {
+      await this.app.vault.process(file, (c) => {
+        const next = fn(c);
+        if (next === null) ok = false;
+        return next ?? c;
+      });
+      return ok;
+    }
+    if (!create) return false;
+    const next = fn("# タスク（目標なし）\n");
+    if (next === null) return false;
+    const folder = path.split("/").slice(0, -1).join("/");
+    if (folder && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
+    await this.app.vault.create(path, next);
+    return true;
+  }
+
+  /** 今日に入れたタスクがプールにあれば「やる」にする */
+  private async markPoolTodo(text: string, goalName: string): Promise<void> {
+    const g = goalName ? this.service.listGoals().find((x) => x.name === goalName) : null;
+    if (goalName && !g) return;
+    const path = g ? g.file.path : this.freeTaskPath();
+    const heading = g ? GOAL_TASK_HEADING : FREE_TASK_HEADING;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const hit = readPoolTasks(await this.app.vault.cachedRead(file), heading).find(
+      (t) => t.text === text && t.status === "pool"
+    );
+    if (hit) await this.editPool(path, (c) => setPoolTaskStatus(c, heading, hit, "todo"));
+  }
+
+  /** 今日のタスクのチェックを、プールの同じタスクにも反映する */
+  private async syncPoolFromDaily(dailyText: string, done: boolean): Promise<void> {
+    const { text, goal } = splitDailyTask(dailyText);
+    let path = "";
+    let heading = GOAL_TASK_HEADING;
+    if (goal) {
+      const g = this.service.listGoals().find((x) => x.name === goal);
+      if (!g) return;
+      path = g.file.path;
+    } else {
+      path = this.freeTaskPath();
+      heading = FREE_TASK_HEADING;
+    }
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    const hits = readPoolTasks(await this.app.vault.cachedRead(file), heading).filter((t) => t.text === text);
+    if (hits.length !== 1) return; // 同じ名前が2つあるときはどちらか分からないので触らない
+    const hit = hits[0];
+    if (done && hit.status !== "done") await this.editPool(path, (c) => setPoolTaskStatus(c, heading, hit, "done"));
+    if (!done && hit.status === "done") await this.editPool(path, (c) => setPoolTaskStatus(c, heading, hit, "todo"));
+  }
+
+  private async renderTaskBoard(parent: HTMLElement): Promise<void> {
+    const settings = this.plugin.settings;
+    const all = await this.collectPool();
+    const week = isoWeek(new Date());
+    const filter = settings.taskBoardFilter;
+    const shown = all.filter((t) =>
+      filter === ""
+        ? true
+        : filter === "__week__"
+          ? t.goal?.kind === "小目標" && t.goal.week === week
+          : filter === "__none__"
+            ? t.goal === null
+            : t.goal?.name === filter
+    );
+
+    // 足す・絞り込む
+    const tools = parent.createDiv({ cls: "lp-cycle-card lp-board-tools" });
+    const goals = this.service
+      .listGoals()
+      .filter((g) => g.status === "進行中")
+      .sort((a, b) => goalLevel(a.kind) - goalLevel(b.kind) || a.name.localeCompare(b.name, "ja"));
+    const addRow = tools.createDiv({ cls: "lp-board-add" });
+    const input = addRow.createEl("input", { type: "text", attr: { placeholder: "やることをプールに足す" } });
+    const goalSelect = addRow.createEl("select");
+    goalSelect.createEl("option", { value: "", text: "目標なし" });
+    goals.forEach((g) => goalSelect.createEl("option", { value: g.name, text: `${g.name}（${g.kind}）` }));
+    if (filter && !filter.startsWith("__") && goals.some((g) => g.name === filter)) goalSelect.value = filter;
+    const addBtn = addRow.createEl("button", { text: "追加", cls: "mod-cta" });
+    const submit = async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      const goal = goals.find((g) => g.name === goalSelect.value);
+      const ok = goal
+        ? await this.editPool(goal.file.path, (c) => addPoolTask(c, GOAL_TASK_HEADING, text))
+        : await this.editPool(this.freeTaskPath(), (c) => addPoolTask(c, FREE_TASK_HEADING, text), true);
+      if (!ok) new Notice("足せませんでした");
+      await this.afterWrite();
+    };
+    addBtn.onclick = () => void submit();
+    input.onkeydown = (event) => {
+      if (event.key === "Enter" && !event.isComposing) void submit();
+    };
+    const filterRow = tools.createDiv({ cls: "lp-board-filter" });
+    filterRow.createSpan({ cls: "lp-cycle-muted", text: "表示" });
+    const fsel = filterRow.createEl("select");
+    fsel.createEl("option", { value: "", text: "すべて" });
+    fsel.createEl("option", { value: "__week__", text: "今週の小目標" });
+    fsel.createEl("option", { value: "__none__", text: "目標なし" });
+    Array.from(new Set(all.map((t) => t.goal?.name).filter((n): n is string => !!n)))
+      .sort((a, b) => a.localeCompare(b, "ja"))
+      .forEach((n) => fsel.createEl("option", { value: n, text: n }));
+    fsel.value = filter;
+    if (fsel.value !== filter) fsel.value = "";
+    fsel.onchange = async () => {
+      settings.taskBoardFilter = fsel.value;
+      await this.plugin.saveSettings();
+      void this.render();
+    };
+    filterRow.createSpan({ cls: "lp-cycle-muted", text: "保留中の目標のタスクは出しません" });
+
+    // 列（スマホでは縦に積む。進行中を先頭に、完了は最初は閉じる）
+    const columns: Array<[TaskStatus, string, boolean]> = [
+      ["doing", "進行中", true],
+      ["todo", "やる", true],
+      ["pool", "プール", true],
+      ["done", "完了", false],
+    ];
+    const board = parent.createDiv({ cls: "lp-task-board" });
+    columns.forEach(([status, label, defaultOpen]) => {
+      const items = shown.filter((t) => t.status === status);
+      const col = board.createEl("details", { cls: `lp-cycle-card lp-board-col is-${status}` });
+      col.open = settings.taskBoardOpen[status] ?? defaultOpen;
+      col.addEventListener("toggle", () => {
+        settings.taskBoardOpen = { ...settings.taskBoardOpen, [status]: col.open };
+        void this.plugin.saveSettings();
+      });
+      const head = col.createEl("summary", { cls: "lp-cycle-card-head" });
+      const chev = head.createSpan({ cls: "lp-board-chev" });
+      setIcon(chev, "chevron-right");
+      head.createSpan({ cls: "lp-cycle-card-title", text: label });
+      head.createSpan({ cls: "lp-cycle-count", text: String(items.length) });
+      const list = col.createDiv({ cls: "lp-board-list" });
+      if (items.length === 0) {
+        list.createDiv({ cls: "lp-cycle-empty", text: status === "pool" ? "上の欄から足せます" : "なし" });
+      }
+      items.forEach((task) => {
+        const card = list.createEl("button", { cls: "lp-board-card" });
+        card.createDiv({ cls: "lp-board-card-text", text: task.text });
+        card.createDiv({ cls: "lp-board-card-goal", text: task.goal ? task.goal.name : "目標なし" });
+        card.onclick = (event) => this.taskBoardMenu(task, event);
+      });
+    });
+  }
+
+  private taskBoardMenu(task: BoardTask, event: MouseEvent): void {
+    const menu = new Menu();
+    const setStatus = async (status: TaskStatus) => {
+      const ok = await this.editPool(task.path, (c) => setPoolTaskStatus(c, task.heading, task, status));
+      if (!ok) new Notice("行がほかで変わっていました。読み直します");
+      else if (status === "done") await this.checkTodayTask(task, true);
+      else if (task.status === "done") await this.checkTodayTask(task, false);
+      await this.afterWrite();
+    };
+    if (task.status !== "done") {
+      menu.addItem((i) =>
+        i
+          .setTitle("今日のタスクに入れる")
+          .setIcon("calendar-plus")
+          .onClick(async () => {
+            const todayKey = toDateKey(new Date());
+            const daily = await this.service.readDaily(todayKey);
+            const exists = daily.tasks.some((t) => !t.moved && this.sameTask(t.text, task));
+            if (exists) {
+              new Notice("今日のタスクにもう入っています");
+            } else {
+              await this.service.addTask(todayKey, task.goal ? `${task.text}（[[${task.goal.name}]]）` : task.text);
+              new Notice("今日のタスクに入れました");
+            }
+            if (task.status === "pool") await setStatus("todo");
+            else await this.afterWrite();
+          })
+      );
+    }
+    const labels: Array<[TaskStatus, string, string]> = [
+      ["doing", "進行中にする", "play"],
+      ["todo", "やるにする", "circle"],
+      ["pool", "プールに戻す", "inbox"],
+      ["done", "完了にする", "check"],
+    ];
+    labels
+      .filter(([s]) => s !== task.status)
+      .forEach(([s, title, icon]) => menu.addItem((i) => i.setTitle(title).setIcon(icon).onClick(() => void setStatus(s))));
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i
+        .setTitle("名前を直す")
+        .setIcon("pencil")
+        .onClick(() =>
+          new RowEditModal(
+            this.app,
+            "タスクを直す",
+            [{ label: "やること", type: "text" }],
+            [task.text],
+            async ([text]) => {
+              if (!text.trim()) return false;
+              const ok = await this.editPool(task.path, (c) => renamePoolTask(c, task.heading, task, text));
+              if (!ok) new Notice("行がほかで変わっていて保存できませんでした。入力は残してあります");
+              await this.afterWrite();
+              return ok;
+            },
+            async () => {
+              const ok = await this.editPool(task.path, (c) => removePoolTask(c, task.heading, task));
+              if (!ok) new Notice("行がほかで変わっていました。読み直します");
+              await this.afterWrite();
+              return ok;
+            }
+          ).open()
+        )
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle(task.goal ? "目標の md を開く" : "タスク.md を開く")
+        .setIcon("file-text")
+        .onClick(() => {
+          const f = this.app.vault.getAbstractFileByPath(task.path);
+          if (f instanceof TFile) void this.openFile(f);
+        })
+    );
+    menu.showAtMouseEvent(event);
+  }
+
+  /** 日次のタスクが、かんばんのこのタスクと同じか（本文と目標の両方で見る） */
+  private sameTask(dailyText: string, task: BoardTask): boolean {
+    const d = splitDailyTask(dailyText);
+    return d.text === task.text && d.goal === (task.goal?.name ?? "");
+  }
+
+  /** かんばんで完了にした／完了を外したら、今日のタスクの同じ行のチェックも合わせる */
+  private async checkTodayTask(task: BoardTask, done: boolean): Promise<void> {
+    const daily = await this.service.readDaily(toDateKey(new Date()));
+    if (!daily.file) return;
+    const hit = daily.tasks.find((t) => !t.moved && t.done !== done && this.sameTask(t.text, task));
+    if (hit) await this.service.toggleTask(daily.file, hit, done);
+  }
+
   // ---------- 今日 ----------
 
   private async renderToday(parent: HTMLElement): Promise<void> {
@@ -346,6 +627,28 @@ export class CycleView extends ItemView {
       },
       "今日"
     );
+
+    // 今日 ／ タスク全体（かんばん）。毎回ここだけ見ればいいように、今日タブで切り替える
+    const seg = parent.createDiv({ cls: "lp-cycle-seg lp-today-seg", attr: { role: "tablist" } });
+    for (const [value, label] of [
+      ["today", "今日"],
+      ["board", "タスク全体"],
+    ] as const) {
+      const active = this.plugin.settings.todayMode === value;
+      const b = seg.createEl("button", { text: label, cls: active ? "is-active" : "" });
+      b.setAttr("aria-pressed", String(active));
+      b.onclick = async () => {
+        if (this.plugin.settings.todayMode === value) return;
+        this.plugin.settings.todayMode = value;
+        await this.plugin.saveSettings();
+        this.scrollToTop = true;
+        void this.render();
+      };
+    }
+    if (this.plugin.settings.todayMode === "board") {
+      await this.renderTaskBoard(parent);
+      return;
+    }
 
     // 今月のテーマ（あれば小さく1行。書き換えは今週タブ）
     const theme = ((await this.readSharedDoc()).monthThemes[getMonthKey(this.date)] ?? "").trim();
@@ -441,6 +744,9 @@ export class CycleView extends ItemView {
         const ok = await this.service.toggleTask(daily.file, task, box.checked);
         if (!ok) {
           new Notice("ファイルが別の場所で変わっていたので、表示を読み直します");
+        } else if (toDateKey(this.date) === toDateKey(new Date())) {
+          // 今日の分だけかんばんに合わせる（過去の日のチェックで今の状態を変えない）
+          await this.syncPoolFromDaily(task.text, box.checked);
         }
         await this.afterWrite();
       };
@@ -492,6 +798,7 @@ export class CycleView extends ItemView {
         return;
       }
       await this.service.addTask(dateKey, goal ? `${trimmed}（[[${goal}]]）` : trimmed);
+      await this.markPoolTodo(trimmed, goal);
       input.value = "";
       this.refocusAdd = true;
       await this.afterWrite();

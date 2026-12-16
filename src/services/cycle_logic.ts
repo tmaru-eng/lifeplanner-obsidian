@@ -1,3 +1,4 @@
+import { GOAL_TASK_HEADING, readPoolTasks } from "./task_pool";
 // サイクルタブの純粋関数（Obsidian に依存しない。tests/cycle_logic.test.ts で検証）
 
 export type CycleTask = {
@@ -207,11 +208,10 @@ export function markMovedLine(content: string, line: number, expectedText: strin
 
 /** 小目標の本文「1〜2日で終わる単位のタスク」の箇条書きを候補として取り出す。 */
 export function extractCandidates(content: string): string[] {
-  const section = readSection(content, "1〜2日で終わる単位のタスク");
-  return section
-    .split("\n")
-    .map((raw) => /^\s*[-*]\s+(?:\[[ xX>]\]\s+)?(.*)$/.exec(raw)?.[1]?.trim() ?? "")
-    .filter((text) => text.length > 0);
+  // 完了（[x]）にしたものは出さない。印の意味は task_pool.ts
+  return readPoolTasks(content, GOAL_TASK_HEADING)
+    .filter((t) => t.status !== "done")
+    .map((t) => t.text);
 }
 
 /** 週の集計。同じ本文のタスクは1件と数え、どれかが完了なら完了。 */
