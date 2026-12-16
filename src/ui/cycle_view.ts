@@ -2335,6 +2335,10 @@ export class CycleView extends ItemView {
             cur = byName.get(cur)?.parent ?? "";
           }
           this.focusGoal = goal.name;
+          // 絞っている目標の外へ動かしたら、絞り込みを外す（動かした目標が見えなくならないように）
+          if (this.goalRoot && name !== this.goalRoot && !descendantNames(all, this.goalRoot).has(name)) {
+            this.goalRoot = null;
+          }
           new Notice(name ? `「${goal.name}」を「${name}」の下へ` : `「${goal.name}」を親なしに`);
           await this.afterWrite();
         },
@@ -2370,7 +2374,8 @@ export class CycleView extends ItemView {
           void this.render();
         } else if (node.children.length > 0) {
           this.goalRoot = goal.name;
-          this.setTreeOpen(goal.name, true);
+          // 種類で絞っているときは開閉を保存しない（全部開いて見せているだけなので）
+          if (!narrowed) this.setTreeOpen(goal.name, true);
           pendingScroll = ".lp-goal-crumbs";
           void this.render();
         } else if (node.children.length === 0) {
@@ -2462,6 +2467,10 @@ export class CycleView extends ItemView {
             }
             this.addingChildOf = goal.name;
             this.setTreeOpen(goal.name, true);
+            // 絞っている目標の外なら絞り込みを外す（入力欄が隠れないように）
+            if (this.goalRoot && goal.name !== this.goalRoot && !descendantNames(all, this.goalRoot).has(goal.name)) {
+              this.goalRoot = null;
+            }
             // 入力欄は階層表示に出すので、状態ボードからなら階層へ切り替える
             if (this.plugin.settings.goalsView !== "tree") {
               this.plugin.settings.goalsView = "tree";
