@@ -262,6 +262,11 @@ export function uniqueStats(tasks: CycleTask[]): DayStats {
   return { planned, done, rate: planned > 0 ? Math.round((done / planned) * 100) : null };
 }
 
+/** 同じ文のタスク（明日へ送ったものは除く）が今日のタスク・持ち越しにあるか */
+export function hasOpenTask(content: string, text: string): boolean {
+  return parseTasks(content).some((t) => !t.moved && t.text === text.trim());
+}
+
 /** `## 今日のタスク` の末尾にタスクを足す。見出しが無ければ作る。 */
 export function appendTodayTask(content: string, text: string): string {
   return appendSectionTask(content, "今日のタスク", text);

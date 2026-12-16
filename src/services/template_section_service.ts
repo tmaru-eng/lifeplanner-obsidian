@@ -32,7 +32,7 @@ export class TemplateSectionService {
     const path = resolveTemplateSectionPath(this.templateId, this.baseDir);
     const content = await this.repository.read(path);
     if (!content) {
-      await this.repository.write(path, this.serialize(""));
+      // 開いただけでは作らない。保存したときに作る（#39）
       return "";
     }
     return this.parse(content);
