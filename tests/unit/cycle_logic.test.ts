@@ -166,3 +166,23 @@ test("明日への行き先は持ち越し、同じ文があれば足さない�
   assert.equal(appendCarriedTask(a, "本を読む"), a);
   assert.ok(appendCarriedTask("# d\n", "x").endsWith("## 持ち越し\n\n- [ ] x\n"));
 });
+
+import { markMovedLine as markMoved } from "../../src/services/cycle_logic";
+
+test("持ち越しへの追加は ### の前・コードブロックの外（PR #46 レビュー）", () => {
+  const a = appendCarriedTask("## 持ち越し\n- [ ] a\n### メモ\nx\n", "b");
+  assert.equal(a, "## 持ち越し\n- [ ] a\n- [ ] b\n### メモ\nx\n");
+  const b = appendCarriedTask("## 持ち越し\n```\n## 例\n```\n## ひとこと\n", "b");
+  assert.equal(b, "## 持ち越し\n```\n## 例\n```\n- [ ] b\n## ひとこと\n");
+  assert.deepEqual(parseTasks(b).map((t) => t.text), ["b"]);
+});
+
+test("~~~ の中の ~~~js は閉じではない", () => {
+  const c = "## 今日のタスク\n~~~\n~~~js\n- [ ] 例\n~~~\n- [ ] 本物\n";
+  assert.deepEqual(parseTasks(c).map((t) => t.text), ["本物"]);
+});
+
+test("済みの行は明日へにしない", () => {
+  assert.equal(markMoved("## 今日のタスク\n- [x] a\n", 1, "a"), null);
+  assert.equal(markMoved("## 今日のタスク\n- [ ] a\n", 1, "a"), "## 今日のタスク\n- [>] a\n");
+});

@@ -139,19 +139,29 @@ function sectionOf(raw: string): CycleTask["section"] | null {
   return heading[1] === "##" ? SECTION_HEADING[heading[2]] ?? "other" : "other";
 }
 
+/** 各行がコードブロック（囲いの行も含む）の中か。閉じは同じ記号で同じ長さ以上、後ろは空白だけ。 */
+export function fencedLines(lines: string[]): boolean[] {
+  let fence: string | null = null;
+  return lines.map((raw) => {
+    if (fence === null) {
+      const open = /^\s{0,3}(`{3,}|~{3,})/.exec(raw);
+      if (open) fence = open[1];
+      return open !== null;
+    }
+    const close = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(raw);
+    if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+    return true;
+  });
+}
+
 export function parseTasks(content: string): CycleTask[] {
   const tasks: CycleTask[] = [];
   let section: CycleTask["section"] = "other";
-  let fence: string | null = null;
-  content.split("\n").forEach((raw, line) => {
+  const lines = content.split("\n");
+  const fenced = fencedLines(lines);
+  lines.forEach((raw, line) => {
     // コードブロックの中は数えない
-    const f = /^\s*(`{3,}|~{3,})/.exec(raw);
-    if (f) {
-      if (fence === null) fence = f[1];
-      else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
-      return;
-    }
-    if (fence !== null) return;
+    if (fenced[line]) return;
     const next = sectionOf(raw);
     if (next !== null) {
       section = next;
@@ -225,7 +235,8 @@ export function removeTaskLine(content: string, line: number, expectedText: stri
 export function markMovedLine(content: string, line: number, expectedText: string): string | null {
   const lines = content.split("\n");
   const index = findTaskLine(lines, line, expectedText);
-  if (index < 0) {
+  // 済み・移動済みに変わっていたら書かない（完了の記録を消さない）
+  if (index < 0 || !/^- \[ \] /.test(lines[index])) {
     return null;
   }
   lines[index] = `- [>] ${expectedText}`;
@@ -268,14 +279,16 @@ export function appendCarriedTask(content: string, text: string): string {
 function appendSectionTask(content: string, title: string, text: string): string {
   const entry = `- [ ] ${text.trim()}`;
   const lines = content.split("\n");
-  const start = lines.findIndex((raw) => new RegExp(`^##\\s+${title}\\s*$`).test(raw));
+  const fenced = fencedLines(lines);
+  const start = lines.findIndex((raw, i) => !fenced[i] && new RegExp(`^##\\s+${title}\\s*$`).test(raw));
   if (start < 0) {
     const body = content.replace(/\s*$/, "");
     return `${body}\n\n## ${title}\n\n${entry}\n`;
   }
+  // 節の直下の終わり：次の見出し（### も。コードブロックの中は除く）
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^##\s+/.test(lines[i])) {
+    if (!fenced[i] && /^#{1,6}\s+/.test(lines[i])) {
       end = i;
       break;
     }
