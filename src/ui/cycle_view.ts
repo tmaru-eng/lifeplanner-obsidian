@@ -712,7 +712,12 @@ export class CycleView extends ItemView {
     const summary = hero.createDiv({ cls: "lp-cycle-hero-text" });
     summary.createDiv({
       cls: "lp-cycle-hero-count",
-      text: stats.planned > 0 ? `${stats.done} / ${stats.planned} 件 完了` : "まだ0件。1つだけ足してみましょう",
+      text:
+        stats.planned > 0
+          ? `${stats.done} / ${stats.planned} 件 完了`
+          : daily.tasks.some((t) => t.moved)
+            ? "残りは明日へ回しました"
+            : "まだ0件。1つだけ足してみましょう",
     });
 
     const goals = this.service.listGoals();
@@ -738,7 +743,8 @@ export class CycleView extends ItemView {
       const card = parent.createDiv({ cls: "lp-cycle-card" });
       const h = card.createDiv({ cls: "lp-cycle-card-head" });
       h.createSpan({ cls: "lp-cycle-card-title", text: title });
-      h.createSpan({ cls: "lp-cycle-count", text: `${tasks.filter((t) => t.done).length}/${tasks.length}` });
+      const st = dayStats(tasks); // 明日へ回したもの（[>]）は数えない
+      h.createSpan({ cls: "lp-cycle-count", text: `${st.done}/${st.planned}` });
       if (key === "carried" && care) {
         card.createDiv({ cls: "lp-cycle-muted", text: "今日は手をつけなくてよい" });
       }
@@ -787,11 +793,13 @@ export class CycleView extends ItemView {
   }
 
   private taskRow(list: HTMLElement, daily: DailyRecord, task: DailyRecord["tasks"][number]): void {
+    // 締めた日の済んでいない行は、夜に翌日の持ち越しへ写してある（数えるときは「できなかった」）
+    const carriedOver = daily.settled && !task.done && !task.moved;
     const row = list.createDiv({
-      cls: `lp-cycle-task${task.done ? " is-done" : ""}${task.moved ? " is-moved" : ""}`,
+      cls: `lp-cycle-task${task.done ? " is-done" : ""}${task.moved || carriedOver ? " is-moved" : ""}`,
     });
     const label = row.createEl("label", { cls: "lp-cycle-task-main" });
-    if (task.moved) {
+    if (task.moved || carriedOver) {
       label.createSpan({ cls: "lp-cycle-moved-mark", text: "→" });
     } else {
       const box = label.createEl("input", { type: "checkbox" });
@@ -813,10 +821,12 @@ export class CycleView extends ItemView {
     const text = label.createDiv({ cls: "lp-cycle-task-text" });
     text.createSpan({ text: this.stripLinks(task.text) || task.text });
     if (task.moved) {
-      text.createSpan({ cls: "lp-cycle-muted", text: " 翌日へ移動済み" });
+      text.createSpan({ cls: "lp-cycle-muted", text: " 明日へ回した" });
+    } else if (carriedOver) {
+      text.createSpan({ cls: "lp-cycle-muted", text: " できなかった・翌日へ持ち越し" });
     }
     task.links.forEach((link) => this.goalPill(text, link));
-    if (task.done || task.moved || !daily.file) {
+    if (task.done || task.moved || carriedOver || !daily.file) {
       return;
     }
     const actions = row.createDiv({ cls: "lp-cycle-task-actions" });

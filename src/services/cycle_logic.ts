@@ -251,10 +251,11 @@ export function extractCandidates(content: string): string[] {
     .map((t) => t.text);
 }
 
-/** 週の集計。同じ本文のタスクは1件と数え、どれかが完了なら完了。 */
+/** 週の集計。同じ本文のタスクは1件と数え、どれかが完了なら完了。明日へ送った行は数えない。 */
 export function uniqueStats(tasks: CycleTask[]): DayStats {
   const byText = new Map<string, boolean>();
-  tasks.forEach((task) => {
+  // 明日へ送ったもの（[>]）は送り先の日で数える
+  tasks.filter((task) => !task.moved).forEach((task) => {
     byText.set(task.text, (byText.get(task.text) ?? false) || task.done);
   });
   const planned = byText.size;
@@ -377,7 +378,9 @@ export function goalTemplate(): string {
 
 export type DayStats = { planned: number; done: number; rate: number | null };
 
+/** 日の集計。明日へ送ったもの（[>]）は翌日の予定なので数えない（2026-12-17 本人の希望） */
 export function dayStats(tasks: CycleTask[]): DayStats {
+  tasks = tasks.filter((task) => !task.moved);
   const planned = tasks.length;
   const done = tasks.filter((task) => task.done).length;
   return { planned, done, rate: planned > 0 ? Math.round((done / planned) * 100) : null };

@@ -107,12 +107,19 @@ test("reviewSlot puts each ISO week in one month (Thursday rule)", () => {
   assert.deepEqual(reviewSlot(d("2026-12-15")), { month: "2026-12", week: 3 });
 });
 
-test("counting rules: indent ignored, moved counts but is not done", () => {
+test("counting rules: indent ignored, moved is not counted (it is the next day's plan)", () => {
   const text = "## 今日のタスク\n\n- [ ] A\n  - [ ] 子タスク\n- [>] B\n- [x] C\n";
   const tasks = parseTasks(text);
   assert.deepEqual(tasks.map((t) => t.text), ["A", "B", "C"]);
   assert.equal(tasks[1].moved, true);
-  assert.deepEqual(dayStats(tasks), { planned: 3, done: 1, rate: 33 });
+  assert.deepEqual(dayStats(tasks), { planned: 2, done: 1, rate: 50 });
+  assert.deepEqual(dayStats(parseTasks("## 今日のタスク\n- [x] A\n- [>] B\n")), { planned: 1, done: 1, rate: 100 });
+  assert.deepEqual(dayStats(parseTasks("## 今日のタスク\n- [>] B\n")), { planned: 0, done: 0, rate: null });
+});
+
+test("uniqueStats skips moved copies (counted on the day they moved to)", () => {
+  const day1 = parseTasks("## 今日のタスク\n- [>] A\n- [x] B\n");
+  assert.deepEqual(uniqueStats(day1), { planned: 1, done: 1, rate: 100 });
 });
 
 test("uniqueStats dedupes carried copies", () => {
