@@ -38,6 +38,8 @@ import { appendCandidate } from "../services/goal_doc";
 import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
 import { setMonthTheme } from "../services/shared_doc";
 import { PromiseRow, addPromiseRow, readPromises, setPromiseDone } from "../services/promise_doc";
+import { TableSpec, addTableRow, readTableRows, removeTableRow, updateTableRow } from "../services/table_doc";
+import { RowEditModal } from "./row_edit_modal";
 import { parseWeeklyShared, serializeWeeklyShared } from "../services/weekly_shared_io";
 import { serializeWeeklyPlan } from "../services/weekly_plan_io";
 import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
@@ -69,6 +71,8 @@ const MODE_TITLE: Record<CycleMode, string> = {
 };
 
 const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
+/** 別のタブへ移ったあと、描き終えたら下げる先（今日の Inbox 件数 → 今週の振り分け） */
+let pendingScroll: string | null = null;
 
 export class CycleView extends ItemView {
   private plugin: LifePlannerPlugin;
@@ -204,6 +208,13 @@ export class CycleView extends ItemView {
       body.appendChild(fragment);
       this.contentEl.scrollTop = this.scrollToTop ? 0 : scroll;
       this.scrollToTop = false;
+      if (pendingScroll) {
+        const target = body.querySelector<HTMLElement>(pendingScroll);
+        if (target) {
+          pendingScroll = null;
+          target.scrollIntoView({ block: "start" });
+        }
+      }
       if (this.refocusAdd) {
         this.refocusAdd = false;
         body.querySelector<HTMLInputElement>(".lp-cycle-add input[type=text]")?.focus();
@@ -326,14 +337,21 @@ export class CycleView extends ItemView {
       "今日"
     );
 
+    // 今月のテーマ（あれば小さく1行。書き換えは今週タブ）
+    const theme = ((await this.readSharedDoc()).monthThemes[getMonthKey(this.date)] ?? "").trim();
+    if (theme) {
+      const line = parent.createEl("button", { cls: "lp-today-theme" });
+      line.createSpan({ cls: "lp-theme-label", text: `${this.date.getMonth() + 1}月のテーマ` });
+      line.createSpan({ cls: "lp-today-theme-text", text: theme });
+      line.onclick = () => void this.plugin.navigateToTarget({ type: "view", viewType: "lifeplanner-cycle-week" }, this.leaf);
+    }
+
     // メンケアの日は数字より先に言葉を出す
     if (care) {
       const banner = parent.createDiv({ cls: "lp-cycle-card lp-cycle-care" });
       banner.createDiv({ cls: "lp-cycle-care-title", text: "今日はゆっくりで大丈夫" });
       banner.createDiv({ cls: "lp-cycle-note", text: daily.note || "できることを1つだけ。持ち越しには手をつけなくてかまいません。" });
     }
-
-    this.renderWeekStrip(parent, this.date);
 
     const hero = parent.createDiv({ cls: "lp-cycle-card lp-cycle-hero is-compact" });
     this.ring(hero, stats.rate, care ? 44 : 56);
@@ -387,6 +405,8 @@ export class CycleView extends ItemView {
     await this.renderHabitsToday(parent, this.date);
     await this.renderPromises(parent);
     await this.renderInboxCount(parent);
+    // 週のストリップ（ほかの日へ移る）は最後に
+    this.renderWeekStrip(parent, this.date);
 
     if (daily.file) {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
@@ -597,7 +617,11 @@ export class CycleView extends ItemView {
     b.createSpan({ cls: "lp-cycle-muted", text: `${n}件 ・ 今週タブで振り分け` });
     const icon = b.createSpan({ cls: "lp-inbox-more" });
     setIcon(icon, "chevron-right");
-    b.onclick = () => void this.plugin.navigateToTarget({ type: "view", viewType: "lifeplanner-cycle-week" }, this.leaf);
+    b.onclick = () => {
+      // 今週タブを開いたら、振り分けの欄まで下げる
+      pendingScroll = ".lp-inbox-card";
+      void this.plugin.navigateToTarget({ type: "view", viewType: "lifeplanner-cycle-week" }, this.leaf);
+    };
   }
 
   /** どのタブからでも Inbox に入れる（上のタブの横の「＋」）。 */
@@ -641,22 +665,11 @@ export class CycleView extends ItemView {
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     head.createSpan({ cls: "lp-cycle-card-title", text: "Inbox" });
     head.createSpan({ cls: "lp-cycle-count", text: `${items.length}件` });
-    const row = card.createDiv({ cls: "lp-cycle-add-row" });
-    const input = row.createEl("input", { type: "text", attr: { placeholder: "思いついたことを1行で（あとで振り分け）" } });
-    const add = row.createEl("button", { text: "入れる" });
-    const submit = async () => {
-      const text = input.value.trim();
-      if (!text) return;
-      await this.editInbox((c) => addInboxLine(c, text));
-      input.value = "";
-      new Notice("Inbox に入れました");
-      await this.afterWrite();
-    };
-    add.onclick = () => void submit();
-    input.onkeydown = (event) => {
-      if (event.key === "Enter" && !event.isComposing) void submit();
-    };
-    if (items.length === 0) return;
+    // 入れるのは上のタブの「＋」に集める。ここは振り分けだけ
+    if (items.length === 0) {
+      card.createDiv({ cls: "lp-cycle-muted", text: "空です。思いついたことは上の「＋」から入れられます" });
+      return;
+    }
     card.createDiv({ cls: "lp-cycle-muted", text: "タップして振り分け（週の1on1で Claude も手伝います）" });
     const list = card.createDiv({ cls: "lp-inbox-list" });
     const LIMIT = 3;
@@ -835,25 +848,36 @@ export class CycleView extends ItemView {
     const head = card.createEl("summary", { cls: "lp-cycle-card-head lp-promise-head" });
     head.createSpan({ cls: "lp-cycle-card-title", text: "約束" });
     head.createSpan({ cls: "lp-cycle-count", text: open.length ? `あと ${open.length} 件` : "なし" });
-    const all = head.createEl("a", { cls: "lp-cycle-link", text: "すべて" });
-    all.onclick = (event) => {
-      event.preventDefault();
-      void this.plugin.navigateToTarget({ type: "template", templateId: "promise" }, this.leaf);
-    };
+    const doneCount = rows.length - open.length;
+    if (doneCount > 0) {
+      const all = head.createEl("a", { cls: "lp-cycle-link", text: this.promiseShowAll ? "済みを隠す" : `済み ${doneCount} 件も見る` });
+      all.onclick = (event) => {
+        event.preventDefault();
+        this.promiseShowAll = !this.promiseShowAll;
+        this.promiseOpen = true;
+        void this.render();
+      };
+    }
     const list = card.createDiv({ cls: "lp-promise-list" });
     const toggle = async (row: PromiseRow, done: boolean) => {
       const ok = await this.editPromises((c) => setPromiseDone(c, row.raw, done));
       if (!ok) new Notice("約束の行がほかで変わっていました。もう一度開き直してください");
       await this.afterWrite();
     };
-    open.forEach((row) => {
-      const b = list.createEl("button", { cls: "lp-promise" });
-      const mark = b.createSpan({ cls: "lp-habit-mark" });
-      setIcon(mark, "circle");
+    (this.promiseShowAll ? [...open, ...rows.filter((r) => r.done)] : open).forEach((row) => {
+      // 丸で済み／未、文をタップで直す（誤って済みにしないよう分ける）
+      const line = list.createDiv({ cls: `lp-promise-line${row.done ? " is-done" : ""}` });
+      const mark = line.createEl("button", {
+        cls: "lp-promise-check",
+        attr: { "aria-label": row.done ? "未にもどす" : "済みにする" },
+      });
+      setIcon(mark, row.done ? "check-circle-2" : "circle");
+      mark.onclick = () => void toggle(row, !row.done);
+      const b = line.createEl("button", { cls: "lp-promise" });
       const text = b.createSpan({ cls: "lp-promise-text" });
       if (row.who) text.createSpan({ cls: "lp-promise-who", text: row.who });
       text.createSpan({ text: row.what || "（内容なし）" });
-      b.onclick = () => void toggle(row, true);
+      b.onclick = () => this.editPromiseRow(row);
     });
     const add = card.createDiv({ cls: "lp-promise-add" });
     const who = add.createEl("input", { type: "text", attr: { placeholder: "誰と" } });
@@ -873,6 +897,34 @@ export class CycleView extends ItemView {
   }
 
   private promiseOpen = false;
+  private promiseShowAll = false;
+
+  private static PROMISE_TABLE: TableSpec = { mustHave: ["誰と", "何を"], columns: ["処理", "誰と", "何を？"] };
+
+  private editPromiseRow(row: PromiseRow): void {
+    const spec = CycleView.PROMISE_TABLE;
+    new RowEditModal(
+      this.app,
+      "約束を直す",
+      [
+        { label: "誰と", type: "text" },
+        { label: "何を", type: "textarea" },
+      ],
+      [row.who, row.what],
+      async ([who, what]) => {
+        const ok = await this.editPromises((c) => updateTableRow(c, spec, row.raw, [row.done ? "x" : "", who, what]));
+        if (!ok) new Notice("約束の行がほかで変わっていて保存できませんでした。入力は残してあります");
+        await this.afterWrite();
+        return ok;
+      },
+      async () => {
+        const ok = await this.editPromises((c) => removeTableRow(c, spec, row.raw));
+        if (!ok) new Notice("約束の行がほかで変わっていました。もう一度開き直してください");
+        await this.afterWrite();
+        return ok;
+      }
+    ).open();
+  }
 
   // ---------- 習慣（ルーティン行動。週の md の表、以前の週間計画と同じ） ----------
 
@@ -2256,7 +2308,7 @@ export class CycleView extends ItemView {
       const chip = records.createEl("button", { cls: "lp-ex-chip is-record", text: label });
       chip.onclick = () => void this.plugin.navigateToTarget(target, this.leaf);
     };
-    open("心に残った言葉", { type: "exercise", section: "心に残った言葉・座右の銘" });
+    await this.renderQuotesChip(records, card, path);
     (this.plugin.settings.customTemplates ?? []).forEach((t) => open(t.label, { type: "template", templateId: t.id }));
     const add = records.createEl("button", { cls: "lp-ex-chip is-record is-add", text: "＋ シートを作る" });
     add.onclick = () => {
@@ -2266,6 +2318,70 @@ export class CycleView extends ItemView {
       setting.openTabById(this.plugin.manifest.id);
       new Notice("「タブ/テンプレート設定」でシート（自作の表）を作れます");
     };
+  }
+
+  private quotesOpen = false;
+  private static QUOTES_TABLE: TableSpec = {
+    heading: "心に残った言葉・座右の銘",
+    mustHave: ["種別", "内容"],
+    columns: ["種別", "内容"],
+  };
+
+  /** 心に残った言葉：チップを押すと演習・記録の中にカードで並べる（以前の画面は開かない） */
+  private async renderQuotesChip(chips: HTMLElement, card: HTMLElement, path: string): Promise<void> {
+    const spec = CycleView.QUOTES_TABLE;
+    const file = this.app.vault.getAbstractFileByPath(path);
+    const rows = file instanceof TFile ? readTableRows(await this.app.vault.cachedRead(file), spec) : [];
+    const chip = chips.createEl("button", { cls: `lp-ex-chip is-record${this.quotesOpen ? " is-active" : ""}` });
+    chip.createSpan({ text: "心に残った言葉" });
+    chip.createSpan({ cls: "lp-ex-chip-count", text: String(rows.length) });
+    chip.onclick = () => {
+      this.quotesOpen = !this.quotesOpen;
+      void this.render();
+    };
+    if (!this.quotesOpen) return;
+    const edit = async (fn: (c: string) => string | null) => {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      let ok = true;
+      if (f instanceof TFile) {
+        await this.app.vault.process(f, (c) => {
+          const next = fn(c);
+          if (next === null) ok = false;
+          return next ?? c;
+        });
+      } else {
+        const next = fn("");
+        if (next === null) ok = false;
+        else await this.app.vault.create(path, next);
+      }
+      if (!ok) new Notice("行がほかで変わっていて保存できませんでした。入力は残してあります");
+      await this.afterWrite();
+      return ok;
+    };
+    const fields = [
+      { label: "種別", type: "select" as const, options: ["心に残った言葉", "座右の銘"] },
+      { label: "言葉", type: "textarea" as const, placeholder: "言葉と、誰の言葉か・どこで出会ったか" },
+    ];
+    const box = card.createDiv({ cls: "lp-quote-list" });
+    rows.forEach((row) => {
+      const q = box.createEl("button", { cls: "lp-quote" });
+      q.createSpan({ cls: "lp-quote-kind", text: row.cells[0] || "言葉" });
+      q.createDiv({ cls: "lp-quote-text", text: row.cells[1] ?? "" });
+      q.onclick = () =>
+        new RowEditModal(
+          this.app,
+          "言葉を直す",
+          fields,
+          [row.cells[0] ?? "", row.cells[1] ?? ""],
+          (v) => edit((c) => updateTableRow(c, spec, row.raw, v)),
+          () => edit((c) => removeTableRow(c, spec, row.raw))
+        ).open();
+    });
+    const add = box.createEl("button", { cls: "lp-quote-add", text: "＋ 言葉を足す" });
+    add.onclick = () =>
+      new RowEditModal(this.app, "言葉を足す", fields, ["心に残った言葉", ""], (v) =>
+        v[1].trim() ? edit((c) => addTableRow(c, spec, v)) : Promise.resolve(false)
+      ).open();
   }
 
   private exercisePath(): string {
