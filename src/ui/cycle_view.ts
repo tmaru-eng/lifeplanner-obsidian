@@ -86,6 +86,8 @@ const WEEKDAY = ["日", "月", "火", "水", "木", "金", "土"];
 type BoardTask = PoolTask & { goal: GoalRecord | null; path: string; heading: string };
 
 /** 別のタブへ移ったあと、描き終えたら下げる先（今日の Inbox 件数 → 今週の振り分け） */
+/** Inbox の振り分け中（タブをまたいで1つずつ。#35） */
+let triageBusy = false;
 let pendingScroll: string | null = null;
 
 export class CycleView extends ItemView {
@@ -737,8 +739,10 @@ export class CycleView extends ItemView {
         [{ label: "この日のひとこと", type: "textarea", placeholder: "気づいたこと・気分・明日へのメモ" }],
         [note],
         async ([text]) => {
-          await this.service.setNote(dateKey, text);
+          const ok = await this.service.setNote(dateKey, text, note);
+          if (!ok) new Notice("ひとことがほかで変わっていたので保存していません。入力は残してあります（閉じて開き直すと最新が見えます）");
           await this.afterWrite();
+          return ok;
         }
       ).open();
   }
@@ -1029,17 +1033,35 @@ export class CycleView extends ItemView {
   private triageMenu(event: MouseEvent, item: InboxLine, subGoals: GoalRecord[]): void {
     // 振り分け先に書けてから Inbox の行を消す（途中で失敗しても消えない）。記録も残す
     const run = async (label: string, where: string, write: () => Promise<void>) => {
+      // 二度押し・古い画面からの振り分けで二重にしない（#35）
+      if (triageBusy) return;
+      triageBusy = true;
       try {
+        if (!(await this.readInboxFile()).split("\n").includes(item.raw)) {
+          new Notice("この項目はもう振り分け済みか、ほかで変わっていました。表示を読み直します");
+          return;
+        }
         await write();
-        // 記録を残してから Inbox の行を消す（記録に失敗したら消さない）
-        await this.logInbox(item.text, where);
-        const removed = await this.editInbox((c) => removeInboxLine(c, item.raw));
-        if (!removed) new Notice("Inbox の行がほかで変わっていたので、Inbox からは消していません");
+        // 行き先に書けたらすぐ Inbox の行を消す（残ると、もう一度振り分けて二重になる）
+        let removed = false;
+        try {
+          removed = await this.editInbox((c) => removeInboxLine(c, item.raw));
+        } catch {
+          removed = false;
+        }
+        if (!removed) new Notice(`「${item.text}」は行き先に書けましたが、Inbox からは消せませんでした。もう一度振り分けず、Inbox の md から消してください`, 10000);
+        try {
+          await this.logInbox(item.text, where);
+        } catch {
+          // 記録は控え。失敗しても振り分けは済んでいる
+        }
         new Notice(`「${item.text}」を${label}`);
       } catch (error) {
         new Notice(error instanceof Error ? error.message : String(error));
+      } finally {
+        triageBusy = false;
+        await this.afterWrite();
       }
-      await this.afterWrite();
     };
     const today = toDateKey(new Date());
     const menu = new Menu();
@@ -1602,6 +1624,7 @@ export class CycleView extends ItemView {
   }
 
   private themeEditing = false;
+  private themeDraft: string | null = null;
 
   /** 今週タブの一番上：今月のテーマ（1行）と、役割を使うかどうか。 */
   private async renderWeekTheme(parent: HTMLElement, monday: Date): Promise<string[]> {
@@ -1613,11 +1636,26 @@ export class CycleView extends ItemView {
     const row = card.createDiv({ cls: "lp-theme-row" });
     row.createSpan({ cls: "lp-theme-label", text: `${Number(month.slice(5))}月のテーマ` });
     if (this.themeEditing) {
-      const input = row.createEl("input", { type: "text", value: theme, attr: { placeholder: "この月に大事にしたいこと" } });
+      const input = row.createEl("input", { type: "text", value: this.themeDraft ?? theme, attr: { placeholder: "この月に大事にしたいこと" } });
       const save = async () => {
         this.themeEditing = false;
+        this.themeDraft = null;
         if (input.value.trim() !== theme) {
-          await this.editShared((c) => setMonthTheme(c, month, input.value));
+          let ok = true;
+          await this.editShared((c) => {
+            // 開いたときのテーマと今のテーマが違えば上書きしない（#34）
+            if ((parseWeeklyShared(c).monthThemes[month] ?? "").trim() !== theme) {
+              ok = false;
+              return c;
+            }
+            return setMonthTheme(c, month, input.value);
+          });
+          if (!ok) {
+            // 入力は欄に残し、最新のテーマを見比べられるようにする
+            this.themeEditing = true;
+            this.themeDraft = input.value;
+            new Notice("テーマがほかで変わっていたので保存していません。入力は欄に残してあります（上の文が最新）");
+          }
           await this.afterWrite();
         } else {
           void this.render();
@@ -2827,22 +2865,53 @@ export class CycleView extends ItemView {
     const box = card.createDiv({ cls: `lp-cycle-fd is-cols-${columns.length}` });
     const list = box.createDiv({ cls: "lp-cycle-fd-list" });
 
+    // 開いたとき（と自分が最後に書いたとき）の md そのもの。1文字でも違えば上書きしない（#33）
+    let base: string | null = this.app.vault.getAbstractFileByPath(path) instanceof TFile ? raw : null;
+    let stopped = false;
+    const stop = async () => {
+      // 入力を退避して編集を閉じ、最新を見せる（閉じたあとの入力が黙って消えないように）
+      stopped = true;
+      const text = serializeFoundation("", type, rows);
+      try {
+        const saved = await this.service.saveConflict(label, text);
+        new Notice(`${label}がほかで変わっていたので上書きしませんでした。入力は ${saved.path} に残しました`, 10000);
+      } catch {
+        new Notice(`${label}がほかで変わっていて、入力の退避にも失敗しました。次の文を控えてください：\n${text}`, 0);
+      }
+      this.flushFoundation = null;
+      this.editingDoc = null;
+      void this.render();
+    };
     const save = async () => {
+      if (stopped) return;
       let file = this.app.vault.getAbstractFileByPath(path);
       const filled = rows.some((row) => row.some((cell) => cell.trim().length > 0));
-      if (!(file instanceof TFile) && !filled) {
-        return;
-      }
-      this.selfWriteUntil = Date.now() + 1500;
       if (!(file instanceof TFile)) {
+        // 開いたときはあったのに消えている → ほかで消された。作り直さない
+        if (base !== null) return stop();
+        if (!filled) return;
+        this.selfWriteUntil = Date.now() + 1500;
         const dir = path.split("/").slice(0, -1).join("/");
         if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
           await this.app.vault.createFolder(dir);
         }
-        file = await this.app.vault.create(path, serializeFoundation("", type, rows));
+        const text = serializeFoundation("", type, rows);
+        file = await this.app.vault.create(path, text);
+        base = text;
         return;
       }
-      await this.app.vault.process(file as TFile, (current) => serializeFoundation(current, type, rows));
+      this.selfWriteUntil = Date.now() + 1500;
+      let conflict = false;
+      await this.app.vault.process(file as TFile, (current) => {
+        if (current !== base) {
+          conflict = true;
+          return current;
+        }
+        const next = serializeFoundation(current, type, rows);
+        base = next;
+        return next;
+      });
+      if (conflict) await stop();
     };
     const saveSoon = debounce(() => void save(), 500, true);
     this.flushFoundation = async () => {
