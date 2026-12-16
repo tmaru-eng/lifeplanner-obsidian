@@ -242,6 +242,9 @@ export default class LifePlannerPlugin extends Plugin {
       showMonthlyCalendar?: boolean;
     };
     const merged = Object.assign({}, DEFAULT_SETTINGS, data);
+    if (!merged.goalTreeOpen || typeof merged.goalTreeOpen !== "object" || Array.isArray(merged.goalTreeOpen)) {
+      merged.goalTreeOpen = {};
+    }
     if (
       typeof data?.showMonthlyCalendar === "boolean" &&
       typeof data?.showDashboardCalendar !== "boolean"

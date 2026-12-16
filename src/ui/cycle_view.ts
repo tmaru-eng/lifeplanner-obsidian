@@ -82,7 +82,17 @@ export class CycleView extends ItemView {
   private editingDoc: FoundationKind | null = null;
   private flushFoundation: (() => Promise<void>) | null = null;
   /** 階層表示で開いている目標（名前 → 開閉）。無いものは2段目まで開く。 */
-  private treeOpen = new Map<string, boolean>();
+  // 目標の開閉は設定に残す（開き直しても同じ形で出す）
+  private get treeOpen(): Map<string, boolean> {
+    return new Map(Object.entries(this.plugin.settings.goalTreeOpen ?? {}));
+  }
+
+  private saveTreeOpen = debounce(() => void this.plugin.saveSettings(), 800, true);
+
+  setTreeOpen(name: string, open: boolean): void {
+    this.plugin.settings.goalTreeOpen = { ...(this.plugin.settings.goalTreeOpen ?? {}), [name]: open };
+    this.saveTreeOpen();
+  }
   /** 子を追加する入力行を出している親 */
   private addingChildOf: string | null = null;
   /** 子の追加の入力途中（再描画で消さないため） */
@@ -1747,7 +1757,7 @@ export class CycleView extends ItemView {
           const seen = new Set<string>();
           while (cur && !seen.has(cur)) {
             seen.add(cur);
-            this.treeOpen.set(cur, true);
+            this.setTreeOpen(cur, true);
             cur = byName.get(cur)?.parent ?? "";
           }
           this.focusGoal = goal.name;
@@ -1760,7 +1770,7 @@ export class CycleView extends ItemView {
         setIcon(toggle, open ? "chevron-down" : "chevron-right");
         toggle.disabled = narrowed;
         toggle.onclick = () => {
-          this.treeOpen.set(goal.name, !open);
+          this.setTreeOpen(goal.name, !open);
           void this.render();
         };
       } else {
@@ -1859,7 +1869,7 @@ export class CycleView extends ItemView {
               this.childDraft = { ...this.childDraft, kind: childKinds(goal.kind)[0] ?? "小目標", week: "this" };
             }
             this.addingChildOf = goal.name;
-            this.treeOpen.set(goal.name, true);
+            this.setTreeOpen(goal.name, true);
             // 入力欄は階層表示に出すので、状態ボードからなら階層へ切り替える
             if (this.plugin.settings.goalsView !== "tree") {
               this.plugin.settings.goalsView = "tree";
@@ -1957,7 +1967,7 @@ export class CycleView extends ItemView {
       this.childDraft = { name: "", kind: "", week: "this" };
       this.focusGoal = created.basename;
       if (parentGoal) {
-        this.treeOpen.set(parentGoal.name, true);
+        this.setTreeOpen(parentGoal.name, true);
       }
       await this.afterWrite();
     };
@@ -2005,7 +2015,7 @@ export class CycleView extends ItemView {
         const seen = new Set<string>();
         while (cur && !seen.has(cur)) {
           seen.add(cur);
-          view.treeOpen.set(cur, true);
+          view.setTreeOpen(cur, true);
           cur = byName.get(cur)?.parent ?? "";
         }
         view.focusGoal = goal.name;
