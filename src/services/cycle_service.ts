@@ -15,6 +15,8 @@ import {
   linkTarget,
   parseTasks,
   readSection,
+  appendCarriedTask,
+  taskLineIndex,
   writeSection,
   safeFileName,
   toggleTaskLine,
@@ -323,11 +325,26 @@ export class CycleService {
     if (!day) {
       return false;
     }
-    const ok = await this.edit(file, (content) => markMovedLine(content, task.line, task.text));
-    if (ok) {
-      await this.addTask(toDateKey(addDays(day, 1)), task.text);
+    // 先に翌日の持ち越しへ書き（同じ文があれば足さない）、書けてから元を [>] にする。
+    // 途中で止まっても、タスクがどこにも無い状態にはならない
+    if (taskLineIndex((await this.readDaily(dateKey)).content, task.line, task.text) < 0) {
+      return false;
     }
-    return ok;
+    await this.addCarried(toDateKey(addDays(day, 1)), task.text);
+    return this.edit(file, (content) => markMovedLine(content, task.line, task.text));
+  }
+
+  private async addCarried(dateKey: string, text: string): Promise<void> {
+    const path = this.path("daily", dateKey);
+    await queued(path, async () => {
+      const existing = this.app.vault.getAbstractFileByPath(path);
+      if (existing instanceof TFile) {
+        await this.app.vault.process(existing, (content) => appendCarriedTask(content, text));
+        return;
+      }
+      await this.ensureFolder(path);
+      await this.app.vault.create(path, appendCarriedTask(dailyTemplate(dateKey), text));
+    });
   }
 
   async addTask(dateKey: string, text: string): Promise<void> {

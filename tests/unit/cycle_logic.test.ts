@@ -143,3 +143,46 @@ test("ひとことの節を書き換える", () => {
   assert.equal(writeSection("# d\n", "ひとこと", "a"), "# d\n\n## ひとこと\n\na\n");
   assert.equal(writeSection(c, "ひとこと", ""), "# d\n\n## 今日のタスク\n\n- [ ] a\n\n## ひとこと\n");
 });
+
+import { appendCarriedTask, parseTasks, removeTaskLine as removeLine, taskLineIndex, toggleTaskLine } from "../../src/services/cycle_logic";
+
+test("数えるのは ## 今日のタスク / ## 持ち越し の直下だけ（#40）", () => {
+  const c = "## 今日のタスク\n- [ ] a\n### メモ\n- [ ] b\n## 今日の感想\n- [ ] c\n## 持ち越し\n```\n- [ ] d\n```\n- [x] e\n";
+  assert.deepEqual(parseTasks(c).map((t) => t.text), ["a", "e"]);
+});
+
+test("行がずれたら同じ文が1つのときだけ書く（#32）", () => {
+  const c = "## 今日のタスク\n- [ ] 本\n## メモ\n- [ ] 本\n";
+  assert.equal(removeLine(c, 5, "本"), "## メモ\n- [ ] 本\n".replace(/^/, "## 今日のタスク\n"));
+  const two = "## 今日のタスク\n- [ ] 本\n## 持ち越し\n- [ ] 本\n";
+  assert.equal(toggleTaskLine(two, 9, "本", true), null);
+  assert.equal(taskLineIndex(two, 3, "本"), 3);
+});
+
+test("明日への行き先は持ち越し、同じ文があれば足さない（#31）", () => {
+  const base = "# d\n\n## 今日のタスク\n\n## 持ち越し\n\n## ひとこと\n";
+  const a = appendCarriedTask(base, "本を読む");
+  assert.ok(a.includes("## 持ち越し\n\n- [ ] 本を読む\n\n## ひとこと"));
+  assert.equal(appendCarriedTask(a, "本を読む"), a);
+  assert.ok(appendCarriedTask("# d\n", "x").endsWith("## 持ち越し\n\n- [ ] x\n"));
+});
+
+import { markMovedLine as markMoved } from "../../src/services/cycle_logic";
+
+test("持ち越しへの追加は ### の前・コードブロックの外（PR #46 レビュー）", () => {
+  const a = appendCarriedTask("## 持ち越し\n- [ ] a\n### メモ\nx\n", "b");
+  assert.equal(a, "## 持ち越し\n- [ ] a\n- [ ] b\n### メモ\nx\n");
+  const b = appendCarriedTask("## 持ち越し\n```\n## 例\n```\n## ひとこと\n", "b");
+  assert.equal(b, "## 持ち越し\n```\n## 例\n```\n- [ ] b\n## ひとこと\n");
+  assert.deepEqual(parseTasks(b).map((t) => t.text), ["b"]);
+});
+
+test("~~~ の中の ~~~js は閉じではない", () => {
+  const c = "## 今日のタスク\n~~~\n~~~js\n- [ ] 例\n~~~\n- [ ] 本物\n";
+  assert.deepEqual(parseTasks(c).map((t) => t.text), ["本物"]);
+});
+
+test("済みの行は明日へにしない", () => {
+  assert.equal(markMoved("## 今日のタスク\n- [x] a\n", 1, "a"), null);
+  assert.equal(markMoved("## 今日のタスク\n- [ ] a\n", 1, "a"), "## 今日のタスク\n- [>] a\n");
+});
