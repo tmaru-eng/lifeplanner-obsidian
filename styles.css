@@ -3912,8 +3912,11 @@ button.lp-note-card {
 /* 保存中は追加欄を押せなくする（#41） */
 .lp-cycle-add.is-busy { opacity: 0.6; pointer-events: none; }
 
-/* ===== スマホ：下の操作バー（Obsidian のナビ・ツールバー）に隠れないよう、最後に余白を足す（2026-12-17） ===== */
-body.is-phone .workspace-leaf-content[data-type^="lifeplanner-"] > .view-content {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
-  scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
+/* ===== スマホ：下の操作バー（Obsidian の浮いているナビ）に隠れないよう、最後に余白を足す（2026-12-17） =====
+   iOS の Safari はスクロールする箱の padding-bottom を無視することがあるので、中身の最後に空きの箱を置く */
+body.is-phone .lp-cycle-body::after,
+body.is-mobile .lp-cycle-body::after {
+  content: "";
+  display: block;
+  height: calc(env(safe-area-inset-bottom, 0px) + 140px);
 }
