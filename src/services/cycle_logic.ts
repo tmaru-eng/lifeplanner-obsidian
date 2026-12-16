@@ -271,6 +271,25 @@ export function readSection(content: string, title: string): string {
   return out.join("\n").trim();
 }
 
+/** `## title` の中身を body で置き換える（無ければ末尾に節を足す）。次の `##` 以降は触らない。 */
+export function writeSection(content: string, title: string, body: string): string {
+  const text = body.replace(/\r\n/g, "\n").trim();
+  const lines = content.split("\n");
+  const start = lines.findIndex((raw) => new RegExp(`^##\\s+${title}\\s*$`).test(raw));
+  if (start < 0) {
+    return `${content.replace(/\s*$/, "")}\n\n## ${title}\n\n${text ? `${text}\n` : ""}`;
+  }
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^#{1,2}\s+/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  const middle = text ? ["", ...text.split("\n"), ""] : [""];
+  return [...lines.slice(0, start + 1), ...middle, ...lines.slice(end)].join("\n");
+}
+
 export function dailyTemplate(dateKey: string): string {
   return [
     "---",

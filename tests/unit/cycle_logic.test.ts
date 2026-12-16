@@ -132,3 +132,14 @@ test("extractCandidates reads the task plan section", () => {
   const goal = "# X\n\n## 1〜2日で終わる単位のタスク\n\n- 資料を読む\n- [ ] 試す\n- \n\n## メモ\n- 対象外\n";
   assert.deepEqual(extractCandidates(goal), ["資料を読む", "試す"]);
 });
+
+import { writeSection } from "../../src/services/cycle_logic";
+
+test("ひとことの節を書き換える", () => {
+  const c = "# d\n\n## 今日のタスク\n\n- [ ] a\n\n## ひとこと\n\n前の文\n";
+  assert.equal(writeSection(c, "ひとこと", "新しい\n2行"), "# d\n\n## 今日のタスク\n\n- [ ] a\n\n## ひとこと\n\n新しい\n2行\n");
+  const d = "## ひとこと\n古い\n## 次\nx";
+  assert.equal(writeSection(d, "ひとこと", "新"), "## ひとこと\n\n新\n\n## 次\nx");
+  assert.equal(writeSection("# d\n", "ひとこと", "a"), "# d\n\n## ひとこと\n\na\n");
+  assert.equal(writeSection(c, "ひとこと", ""), "# d\n\n## 今日のタスク\n\n- [ ] a\n\n## ひとこと\n");
+});

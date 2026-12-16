@@ -51,3 +51,16 @@ test("同じ名前には変えない・チェック済みの行は置き換え�
   assert.ok(b.includes("|  | [ ] | [x] |"));
   assert.ok(b.includes("| 筋トレ |"));
 });
+
+import { setRoles } from "../../src/services/shared_doc";
+
+test("役割を並べ直す（中身は残す、中身のある役割は消さない）", () => {
+  const base = SHARED.replace("### 夫\n", "### 夫\n\n- 週末の家事\n");
+  const a = setRoles(base, ["夫", "会社員"]);
+  assert.ok(a);
+  assert.ok(a.includes("### 夫\n\n- 週末の家事\n\n### 会社員\n\n## 月間テーマ"));
+  assert.equal(setRoles(base, ["会社員"]), null);
+  const b = setRoles(SHARED, ["トレーダー"]);
+  assert.ok(b && b.includes("## 役割と重点タスク\n\n### トレーダー\n\n## 月間テーマ") && !b.includes("### 夫"));
+  assert.ok(setRoles("# x\n", ["夫"])?.endsWith("## 役割と重点タスク\n\n### 夫\n"));
+});
