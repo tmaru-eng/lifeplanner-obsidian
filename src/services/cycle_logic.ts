@@ -129,14 +129,32 @@ export function extractLinks(text: string): string[] {
   return links;
 }
 
+/** 数える節の見出し（完全一致。`## 今日の感想` などは数えない） */
+const SECTION_HEADING: Record<string, CycleTask["section"]> = { 今日のタスク: "today", 持ち越し: "carried" };
+
+function sectionOf(raw: string): CycleTask["section"] | null {
+  const heading = /^(#{1,6})\s+(.+?)\s*$/.exec(raw);
+  if (!heading) return null;
+  // `## 今日のタスク` `## 持ち越し` の直下だけ。ほかの見出し（### も）で数える範囲を抜ける
+  return heading[1] === "##" ? SECTION_HEADING[heading[2]] ?? "other" : "other";
+}
+
 export function parseTasks(content: string): CycleTask[] {
   const tasks: CycleTask[] = [];
   let section: CycleTask["section"] = "other";
+  let fence: string | null = null;
   content.split("\n").forEach((raw, line) => {
-    const heading = /^##\s+(.+?)\s*$/.exec(raw);
-    if (heading) {
-      const title = heading[1];
-      section = title.startsWith("今日") ? "today" : title.startsWith("持ち越し") ? "carried" : "other";
+    // コードブロックの中は数えない
+    const f = /^\s*(`{3,}|~{3,})/.exec(raw);
+    if (f) {
+      if (fence === null) fence = f[1];
+      else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      return;
+    }
+    if (fence !== null) return;
+    const next = sectionOf(raw);
+    if (next !== null) {
+      section = next;
       return;
     }
     const match = BOX.exec(raw);
@@ -173,15 +191,23 @@ export function toggleTaskLine(
   return lines.join("\n");
 }
 
+/**
+ * 書き換える行を探す。数える節の中のタスクだけが対象。
+ * 行がずれていたら同じ文の行を探し、ちょうど1つのときだけ使う（2つ以上なら書かない）。
+ */
 function findTaskLine(lines: string[], line: number, expectedText: string): number {
-  const match = BOX.exec(lines[line] ?? "");
-  if (match && match[3].trim() === expectedText) {
+  const tasks = parseTasks(lines.join("\n"));
+  const at = tasks.find((t) => t.line === line);
+  if (at && at.text === expectedText) {
     return line;
   }
-  return lines.findIndex((raw) => {
-    const m = BOX.exec(raw);
-    return m !== null && m[3].trim() === expectedText;
-  });
+  const same = tasks.filter((t) => t.text === expectedText);
+  return same.length === 1 ? same[0].line : -1;
+}
+
+/** 書き換える行が今も見つかるか（-1 なら見つからない・同じ文が2つ以上） */
+export function taskLineIndex(content: string, line: number, expectedText: string): number {
+  return findTaskLine(content.split("\n"), line, expectedText);
 }
 
 /** タスク行を消す。見つからなければ null。 */
@@ -227,12 +253,25 @@ export function uniqueStats(tasks: CycleTask[]): DayStats {
 
 /** `## 今日のタスク` の末尾にタスクを足す。見出しが無ければ作る。 */
 export function appendTodayTask(content: string, text: string): string {
+  return appendSectionTask(content, "今日のタスク", text);
+}
+
+/**
+ * `## 持ち越し` にタスクを足す（「明日へ」の行き先）。
+ * 同じ文が今日のタスク・持ち越しにもうあれば足さない（やり直しても増えない）。
+ */
+export function appendCarriedTask(content: string, text: string): string {
+  if (parseTasks(content).some((t) => t.text === text.trim())) return content;
+  return appendSectionTask(content, "持ち越し", text);
+}
+
+function appendSectionTask(content: string, title: string, text: string): string {
   const entry = `- [ ] ${text.trim()}`;
   const lines = content.split("\n");
-  const start = lines.findIndex((raw) => /^##\s+今日/.test(raw));
+  const start = lines.findIndex((raw) => new RegExp(`^##\\s+${title}\\s*$`).test(raw));
   if (start < 0) {
     const body = content.replace(/\s*$/, "");
-    return `${body}\n\n## 今日のタスク\n\n${entry}\n`;
+    return `${body}\n\n## ${title}\n\n${entry}\n`;
   }
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
