@@ -60,6 +60,8 @@ export interface LifePlannerSettings {
   showDashboardCalendar: boolean;
   /** 小目標に役割（夫・会社員など、週間共有の役割）を付けて、今週タブで役割ごとに分ける */
   useRoles: boolean;
+  /** 目標タブの階層で開いている・閉じている目標（名前 → 開いているか）。端末ごとに残る */
+  goalTreeOpen: Record<string, boolean>;
 }
 
 export type CustomExerciseKind = "pairs" | "qa" | "list";
@@ -99,6 +101,7 @@ export const DEFAULT_SETTINGS: LifePlannerSettings = {
   dashboardSections: DEFAULT_DASHBOARD_SECTIONS,
   showDashboardCalendar: true,
   useRoles: false,
+  goalTreeOpen: {},
 };
 
 export class LifePlannerSettingTab extends PluginSettingTab {
