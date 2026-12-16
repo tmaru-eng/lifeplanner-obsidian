@@ -138,14 +138,17 @@ export class CycleView extends ItemView {
     if (typing) {
       if (!this.waitingBlur) {
         this.waitingBlur = true;
-        active.addEventListener(
-          "blur",
-          () => {
-            this.waitingBlur = false;
-            window.setTimeout(() => this.refresh(), 100);
-          },
-          { once: true }
-        );
+        // blur が来ないこと（窓が裏にある・欄ごと消えた）もあるので、1秒ごとにも確かめる
+        const check = () => {
+          if (document.activeElement === active && active.isConnected) {
+            window.setTimeout(check, 1000);
+            return;
+          }
+          if (!this.waitingBlur) return;
+          this.waitingBlur = false;
+          this.refresh();
+        };
+        window.setTimeout(check, 1000);
       }
       return;
     }
