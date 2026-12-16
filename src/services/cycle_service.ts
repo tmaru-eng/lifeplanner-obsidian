@@ -43,6 +43,8 @@ export type DailyRecord = {
   tasks: CycleTask[];
   mode: string;
   note: string;
+  /** 夜のスクリプトで締めた日（settled: true）。済んでいない行は翌日の持ち越しへ写してある */
+  settled: boolean;
 };
 
 export const CYCLE_FOLDERS = {
@@ -273,10 +275,11 @@ export class CycleService {
   async readDaily(dateKey: string): Promise<DailyRecord> {
     const file = this.app.vault.getAbstractFileByPath(this.path("daily", dateKey));
     if (!(file instanceof TFile)) {
-      return { dateKey, file: null, content: "", tasks: [], mode: "通常", note: "" };
+      return { dateKey, file: null, content: "", tasks: [], mode: "通常", note: "", settled: false };
     }
     const content = await this.app.vault.cachedRead(file);
     const mode = /^mode:\s*(.+)$/m.exec(content.split("\n---")[0] ?? "")?.[1]?.trim() ?? "通常";
+    const settled = /^settled:\s*true\s*$/m.test(content.startsWith("---\n") ? content.split("\n---")[0] : "");
     return {
       dateKey,
       file,
@@ -284,6 +287,7 @@ export class CycleService {
       tasks: parseTasks(content),
       mode,
       note: readSection(content, "ひとこと"),
+      settled,
     };
   }
 
