@@ -3918,5 +3918,5 @@ body.is-phone .lp-cycle-body::after,
 body.is-mobile .lp-cycle-body::after {
   content: "";
   display: block;
-  height: calc(env(safe-area-inset-bottom, 0px) + 140px);
+  height: calc(env(safe-area-inset-bottom, 0px) + 50px);
 }
