@@ -194,19 +194,19 @@ export function readOldWeekNotes(content: string): OldWeekNote[] {
     }
     if (fence !== null) continue;
     if (fence === null) {
-      const h2 = line.match(/^##\s+(.+?)\s*$/);
+      const h2 = line.match(/^ {0,3}##\s+(.+?)\s*$/);
       if (h2) {
         flush();
         section = OLD_WEEK_SECTIONS.includes(h2[1]) ? h2[1] : null;
         if (section) current = { section, label: "", items: [] };
         continue;
       }
-      if (/^#\s/.test(line)) {
+      if (/^ {0,3}#\s/.test(line)) {
         flush();
         section = null;
         continue;
       }
-      const h3 = section ? line.match(/^###\s+(.+?)\s*$/) : null;
+      const h3 = section ? line.match(/^ {0,3}###\s+(.+?)\s*$/) : null;
       if (h3 && section) {
         flush();
         current = { section, label: h3[1], items: [] };

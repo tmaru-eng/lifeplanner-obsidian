@@ -87,3 +87,8 @@ test("readOldWeekNotes: 以前の週の振り返りと一言メモの中身だ�
   ]);
   assert.deepEqual(readOldWeekNotes("# x\n## 今週の振り返り\n### 良かったこと\n- \n"), []);
 });
+
+test("readOldWeekNotes: 字下げした見出しで節が終わる", () => {
+  const md = "## 日付ごとの一言メモ欄\n### 月\n- 晴れ\n  ## 別件\n- 別の話\n";
+  assert.deepEqual(readOldWeekNotes(md), [{ section: "日付ごとの一言メモ欄", label: "月", items: ["晴れ"] }]);
+});

@@ -457,9 +457,6 @@ export class CycleView extends ItemView {
   private async renderTaskBoard(parent: HTMLElement): Promise<void> {
     const settings = this.plugin.settings;
     const all = await this.collectPool();
-    // 今日のタスクにもう入っているもの（メニューに「今日に入れる」を出さない）
-    const todayTasks = (await this.service.readDaily(toDateKey(new Date()))).tasks.filter((t) => !t.moved);
-    const inToday = (task: BoardTask) => todayTasks.some((t) => this.sameTask(t.text, task));
     const week = isoWeek(new Date());
     const filter = settings.taskBoardFilter;
     const shown = all.filter((t) =>
@@ -549,7 +546,11 @@ export class CycleView extends ItemView {
         const card = list.createEl("button", { cls: "lp-board-card" });
         card.createDiv({ cls: "lp-board-card-text", text: task.text });
         card.createDiv({ cls: "lp-board-card-goal", text: task.goal ? task.goal.name : "目標なし" });
-        card.onclick = (event) => this.taskBoardMenu(task, event, inToday(task));
+        card.onclick = async (event) => {
+          // 押したときの今日の日次で、もう入っているかを見る（日付をまたいでも古い判定を使わない）
+          const today = (await this.service.readDaily(toDateKey(new Date()))).tasks;
+          this.taskBoardMenu(task, event, today.some((t) => !t.moved && this.sameTask(t.text, task)));
+        };
       });
     });
   }
