@@ -1182,11 +1182,13 @@ export class CycleView extends ItemView {
     await this.editPromises((c) => addPromiseRow(c, who, text));
   }
 
-  /** 今日タブ：まだ済んでいない約束。TODO のようにチェックで済みにする。 */
+  /** 今日タブ：まだ済んでいない約束（0件なら出さない）。TODO のようにチェックで済みにする。 */
   private async renderPromises(parent: HTMLElement): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(this.promisePath());
     const rows = file instanceof TFile ? readPromises(await this.app.vault.cachedRead(file)) : [];
     const open = rows.filter((r) => !r.done);
+    // 済んでいない約束がある日だけ出す。足すのは「＋」→ 振り分けの「約束にする」
+    if (open.length === 0) return;
     const card = parent.createEl("details", { cls: "lp-cycle-card lp-promise-card" });
     card.open = this.promiseOpen || open.length > 0;
     card.addEventListener("toggle", () => {
