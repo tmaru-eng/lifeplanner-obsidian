@@ -115,6 +115,8 @@ export class CycleView extends ItemView {
   private childDraft = { name: "", kind: "", week: "this" };
   /** 作った直後に見せる目標 */
   private focusGoal: string | null = null;
+  /** 目標の木で絞り込んでいる親目標（その目標と下だけを出す）。null は全部 */
+  private goalRoot: string | null = null;
   private service: CycleService;
   private bodyEl: HTMLElement | null = null;
   private date = new Date();
@@ -1177,6 +1179,7 @@ export class CycleView extends ItemView {
               });
               await keepOriginal(created);
               this.focusGoal = created.basename;
+              this.goalRoot = null;
             })
           );
         })
@@ -2222,6 +2225,46 @@ export class CycleView extends ItemView {
     const ask = bar.createEl("button", { text: "AI と目標を決める" });
     ask.onclick = () => void this.copyPrompt("目標決めしよう");
 
+    // 親目標をタップしたら、その目標と下だけに絞る。上のパンくずで戻る
+    let shownTree = tree;
+    const path: string[] = [];
+    if (this.goalRoot) {
+      const find = (nodes: GoalTreeNode<GoalRecord>[], trail: string[]): GoalTreeNode<GoalRecord> | null => {
+        for (const n of nodes) {
+          if (n.goal.name === this.goalRoot) {
+            path.push(...trail);
+            return n;
+          }
+          const hit = find(n.children, [...trail, n.goal.name]);
+          if (hit) return hit;
+        }
+        return null;
+      };
+      const hit = find(tree, []);
+      if (hit) {
+        shownTree = [hit];
+        const crumbs = parent.createDiv({ cls: "lp-goal-crumbs" });
+        const go = (name: string | null, label: string) => {
+          const b = crumbs.createEl("button", { cls: "lp-goal-crumb", text: label });
+          b.onclick = () => {
+            this.goalRoot = name;
+            if (name) this.setTreeOpen(name, true);
+            pendingScroll = name ? ".lp-goal-crumbs" : ".lp-cycle-tree-bar";
+            void this.render();
+          };
+        };
+        go(null, "すべての目標");
+        path.forEach((name) => {
+          crumbs.createSpan({ cls: "lp-goal-crumb-sep", text: "›" });
+          go(name, name);
+        });
+        crumbs.createSpan({ cls: "lp-goal-crumb-sep", text: "›" });
+        crumbs.createSpan({ cls: "lp-goal-crumb is-current", text: hit.goal.name });
+      } else {
+        this.goalRoot = null;
+      }
+    }
+
     const wrap = parent.createDiv({ cls: "lp-cycle-tree" });
     if (this.addingChildOf === ROOT) {
       this.renderAddChild(wrap, null);
@@ -2315,18 +2358,27 @@ export class CycleView extends ItemView {
       setIcon(more, "more-horizontal");
       more.onclick = (event) => this.goalMenu(event, goal, all);
 
-      // 2段目：名前。子がある目標はタップで子を開く／閉じる（目標は上から開いて見るもの）。
-      // 子がない目標はタップで編集。編集は「…」のメニューからもできる
+      // 2段目：名前。子がある目標はタップでその目標と下だけに絞る（親目標は見て選ぶもの。
+      // 上のパンくずで戻る）。子がない目標はタップで編集。どれも「…」のメニューから編集できる
       const name = row.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
-      const canToggle = node.children.length > 0 && !narrowed;
+      const isRoot = this.goalRoot === goal.name;
       name.onclick = () => {
-        if (canToggle) {
-          this.setTreeOpen(goal.name, !open);
+        if (isRoot) {
+          // 絞り込んでいる目標の名前は、ひとつ上へ戻る
+          this.goalRoot = path[path.length - 1] ?? null;
+          pendingScroll = this.goalRoot ? ".lp-goal-crumbs" : ".lp-cycle-tree-bar";
           void this.render();
-        } else {
+        } else if (node.children.length > 0) {
+          this.goalRoot = goal.name;
+          this.setTreeOpen(goal.name, true);
+          pendingScroll = ".lp-goal-crumbs";
+          void this.render();
+        } else if (node.children.length === 0) {
           this.editGoal(goal, all);
         }
       };
+      if (node.children.length > 0 && !isRoot) name.addClass("is-drill");
+      if (isRoot) name.addClass("is-root");
 
       // 3段目：期限・子・今週の小目標
       const foot = row.createDiv({ cls: "lp-cycle-tree-foot" });
@@ -2365,7 +2417,7 @@ export class CycleView extends ItemView {
         node.children.forEach((child) => renderNode(child, children, depth + 1, goal.name));
       }
     };
-    tree.forEach((node) => renderNode(node, wrap, 0, ""));
+    shownTree.forEach((node) => renderNode(node, wrap, 0, ""));
   }
 
   /** 状態をタップで変えるピル。 */
@@ -2506,6 +2558,7 @@ export class CycleView extends ItemView {
       this.addingChildOf = null;
       this.childDraft = { name: "", kind: "", week: "this" };
       this.focusGoal = created.basename;
+      this.goalRoot = null;
       if (parentGoal) {
         this.setTreeOpen(parentGoal.name, true);
       }
@@ -2526,6 +2579,7 @@ export class CycleView extends ItemView {
     new GoalEditorModal(this.app, this.service, goal, all, (changed) => {
       if (changed) {
         this.focusGoal = goal.file.basename;
+        this.goalRoot = null;
         void this.afterWrite();
       }
     }).open();
@@ -2559,6 +2613,7 @@ export class CycleView extends ItemView {
           cur = byName.get(cur)?.parent ?? "";
         }
         view.focusGoal = goal.name;
+        view.goalRoot = null;
         await view.afterWrite();
       }
     })(this.app);
