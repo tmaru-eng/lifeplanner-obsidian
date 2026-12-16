@@ -1095,16 +1095,19 @@ export class CycleView extends ItemView {
 
   private triageMenu(event: MouseEvent, item: InboxLine, subGoals: GoalRecord[]): void {
     // 振り分け先に書けてから Inbox の行を消す（途中で失敗しても消えない）。記録も残す
-    const run = async (label: string, where: string, write: () => Promise<void>) => {
+    // 行き先に書けたら true（書けなかったら false。入力を残したいときに使う）
+    const run = async (label: string, where: string, write: () => Promise<void>): Promise<boolean> => {
       // 二度押し・古い画面からの振り分けで二重にしない（#35）
-      if (triageBusy) return;
+      if (triageBusy) return false;
       triageBusy = true;
+      let written = false;
       try {
         if (!(await this.readInboxFile()).split("\n").includes(item.raw)) {
           new Notice("この項目はもう振り分け済みか、ほかで変わっていました。表示を読み直します");
-          return;
+          return false;
         }
         await write();
+        written = true;
         // 行き先に書けたらすぐ Inbox の行を消す（残ると、もう一度振り分けて二重になる）
         let removed = false;
         try {
@@ -1125,6 +1128,7 @@ export class CycleView extends ItemView {
         triageBusy = false;
         await this.afterWrite();
       }
+      return written;
     };
     const today = toDateKey(new Date());
     const menu = new Menu();
@@ -1208,7 +1212,8 @@ export class CycleView extends ItemView {
           ["", item.text],
           async ([who, what]) => {
             if (!what.trim()) return false;
-            await run("約束にしました", "約束", () => this.addPromise(what.trim(), who.trim()));
+            // 書けなかったら閉じずに入力を残す
+            return await run("約束にしました", "約束", () => this.addPromise(what.trim(), who.trim()));
           }
         ).open()
       )
