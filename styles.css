@@ -3911,3 +3911,9 @@ button.lp-note-card {
 
 /* 保存中は追加欄を押せなくする（#41） */
 .lp-cycle-add.is-busy { opacity: 0.6; pointer-events: none; }
+
+/* ===== スマホ：下の操作バー（Obsidian のナビ・ツールバー）に隠れないよう、最後に余白を足す（2026-12-17） ===== */
+body.is-phone .workspace-leaf-content[data-type^="lifeplanner-"] > .view-content {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
+  scroll-padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 120px);
+}
