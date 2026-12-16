@@ -3844,3 +3844,32 @@ button.lp-inbox-count .lp-inbox-more { margin-left: auto; }
 .lp-capture-input { width: 100%; }
 .lp-capture-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 .lifeplanner-settings-more > summary { cursor: pointer; font-weight: 600; margin: 16px 0 8px; }
+
+/* ===== 一覧はカード、編集は入力画面（2026-12-16 統一） ===== */
+.lp-row-form { display: flex; flex-direction: column; gap: 12px; }
+.lp-row-field { display: flex; flex-direction: column; gap: 4px; }
+.lp-row-label { font-size: 0.8em; color: var(--text-muted); }
+.lp-row-field input, .lp-row-field textarea, .lp-row-field select { width: 100%; min-width: 0; }
+.lp-row-field textarea { min-height: 96px; resize: vertical; }
+.lp-row-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lp-promise-line { display: flex; gap: 6px; align-items: stretch; }
+.lp-promise-line > button.lp-promise { flex: 1 1 auto; min-width: 0; }
+.lp-promise-line.is-done .lp-promise-text { color: var(--text-faint); text-decoration: line-through; }
+.lp-promise-line.is-done .lp-habit-mark { color: var(--color-green); }
+button.lp-row-edit { flex: none; width: 44px; height: auto; min-height: 44px; padding: 0; box-shadow: none; color: var(--text-muted); border-radius: 12px; }
+.lp-quote-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+button.lp-quote {
+  height: auto; min-height: 44px; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px;
+  border-radius: 12px; box-shadow: none; background: var(--background-secondary); text-align: left;
+}
+.lp-quote-kind { font-size: 0.72em; color: var(--text-muted); }
+.lp-quote-text { white-space: pre-wrap; line-height: 1.5; }
+button.lp-quote-add { align-self: flex-start; border-radius: 999px; box-shadow: none; color: var(--text-muted); }
+.lp-ex-chip.is-active { outline: 2px solid color-mix(in srgb, var(--interactive-accent) 50%, transparent); }
+button.lp-today-theme {
+  width: 100%; height: auto; min-height: 36px; justify-content: flex-start; gap: 8px; flex-wrap: wrap;
+  padding: 6px 12px; border-radius: 10px; box-shadow: none; background: transparent; text-align: left;
+}
+.lp-today-theme-text { font-weight: 600; white-space: normal; }
+button.lp-promise-check { flex: none; width: 44px; height: auto; min-height: 44px; padding: 0; box-shadow: none; border-radius: 12px; color: var(--text-faint); background: var(--background-secondary); }
+.lp-promise-line.is-done button.lp-promise-check { color: var(--color-green); }
