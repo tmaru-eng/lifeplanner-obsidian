@@ -245,6 +245,11 @@ export default class LifePlannerPlugin extends Plugin {
     if (!merged.goalTreeOpen || typeof merged.goalTreeOpen !== "object" || Array.isArray(merged.goalTreeOpen)) {
       merged.goalTreeOpen = {};
     }
+    if (!merged.taskBoardOpen || typeof merged.taskBoardOpen !== "object" || Array.isArray(merged.taskBoardOpen)) {
+      merged.taskBoardOpen = {};
+    }
+    if (merged.todayMode !== "board") merged.todayMode = "today";
+    if (typeof merged.taskBoardFilter !== "string") merged.taskBoardFilter = "";
     if (
       typeof data?.showMonthlyCalendar === "boolean" &&
       typeof data?.showDashboardCalendar !== "boolean"

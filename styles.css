@@ -3873,3 +3873,30 @@ button.lp-today-theme {
 .lp-today-theme-text { font-weight: 600; white-space: normal; }
 button.lp-promise-check { flex: none; width: 44px; height: auto; min-height: 44px; padding: 0; box-shadow: none; border-radius: 12px; color: var(--text-faint); background: var(--background-secondary); }
 .lp-promise-line.is-done button.lp-promise-check { color: var(--color-green); }
+
+/* ===== タスク全体（かんばん、今日タブ。スマホでは縦に積む） ===== */
+.lp-today-seg { margin-bottom: 10px; }
+.lp-board-tools { display: flex; flex-direction: column; gap: 8px; }
+.lp-board-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.lp-board-add input { flex: 1 1 180px; min-width: 0; }
+.lp-board-add select { flex: 1 1 140px; min-width: 0; max-width: 100%; }
+.lp-board-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.85em; }
+.lp-board-filter select { min-width: 0; max-width: 100%; }
+.lp-task-board { display: flex; flex-direction: column; gap: 10px; }
+.lp-board-col > summary { cursor: pointer; list-style: none; }
+.lp-board-col > summary::-webkit-details-marker { display: none; }
+.lp-board-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+button.lp-board-card {
+  width: 100%; height: auto; min-height: 44px; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 12px; border-radius: 12px; box-shadow: none; background: var(--background-secondary); text-align: left;
+}
+.lp-board-card-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.lp-board-card-goal { font-size: 0.75em; color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
+.lp-board-col.is-doing button.lp-board-card { border-left: 3px solid var(--interactive-accent); }
+.lp-board-col.is-done .lp-board-card-text { color: var(--text-faint); text-decoration: line-through; }
+@media (min-width: 900px) {
+  body:not(.is-phone) .lp-task-board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; }
+}
+.lp-board-col > summary { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.lp-board-chev { display: inline-flex; color: var(--text-muted); transition: transform 0.15s; }
+.lp-board-col[open] .lp-board-chev { transform: rotate(90deg); }
