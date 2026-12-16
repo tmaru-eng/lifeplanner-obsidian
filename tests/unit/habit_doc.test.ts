@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { habitDayOf, readHabits, setHabitCheck } from "../../src/services/habit_doc";
+import { habitDayOf, readHabits, readOldWeekNotes, setHabitCheck } from "../../src/services/habit_doc";
 
 const WEEK = `# 週間計画
 
@@ -59,4 +59,31 @@ test("表が無ければ足す", () => {
   const out = ensureHabitTable("# 週間計画\n\n## 役割と重点タスク\n", ["散歩"]);
   assert.ok(out.includes("## ルーティン行動\n\n| 行動 | 月 | 火 | 水 | 木 | 金 | 土 | 日 |"));
   assert.ok(out.includes("| 散歩 | [ ] |"));
+});
+
+test("readOldWeekNotes: 以前の週の振り返りと一言メモの中身だけ", () => {
+  const md = [
+    "# 週間計画",
+    "## ルーティン行動",
+    "- 散歩",
+    "## 今週の振り返り",
+    "",
+    "### 良かったこと",
+    "- できた",
+    "",
+    "### 課題",
+    "- ",
+    "## 日付ごとの一言メモ欄",
+    "### 月",
+    "- ",
+    "### 火",
+    "- 雨",
+    "## アクションプラン",
+    "- [ ] 別のもの",
+  ].join("\n");
+  assert.deepEqual(readOldWeekNotes(md), [
+    { section: "今週の振り返り", label: "良かったこと", items: ["できた"] },
+    { section: "日付ごとの一言メモ欄", label: "火", items: ["雨"] },
+  ]);
+  assert.deepEqual(readOldWeekNotes("# x\n## 今週の振り返り\n### 良かったこと\n- \n"), []);
 });
