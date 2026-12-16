@@ -33,10 +33,10 @@ import {
 } from "../services/foundation_doc";
 import { NavTarget, renderNavigation } from "./navigation";
 import { LifePlannerType, resolveLifePlannerPath, resolveWeeklyPlanPath } from "../storage/path_resolver";
-import { InboxLine, addInboxLine, readInbox, removeInboxLine } from "../services/inbox_doc";
+import { InboxLine, addInboxLine, readInbox, removeInboxLine, renameInboxLine } from "../services/inbox_doc";
 import { appendCandidate } from "../services/goal_doc";
 import { HABIT_DAYS, Habit, HabitDay, addHabitRow, ensureHabitTable, habitDayOf, readHabits, removeHabitRow, renameHabitRow, setHabitCheck } from "../services/habit_doc";
-import { setMonthTheme } from "../services/shared_doc";
+import { setMonthTheme, setRoles } from "../services/shared_doc";
 import { PromiseRow, addPromiseRow, readPromises, setPromiseDone } from "../services/promise_doc";
 import { TableSpec, addTableRow, readTableRows, removeTableRow, updateTableRow } from "../services/table_doc";
 import { RowEditModal } from "./row_edit_modal";
@@ -673,9 +673,6 @@ export class CycleView extends ItemView {
       cls: "lp-cycle-hero-count",
       text: stats.planned > 0 ? `${stats.done} / ${stats.planned} 件 完了` : "まだ0件。1つだけ足してみましょう",
     });
-    if (!care && daily.note) {
-      summary.createDiv({ cls: "lp-cycle-note", text: daily.note });
-    }
 
     const goals = this.service.listGoals();
     const subGoals = this.activeSubGoals(goals, week);
@@ -718,6 +715,7 @@ export class CycleView extends ItemView {
     await this.renderHabitsToday(parent, this.date);
     await this.renderPromises(parent);
     await this.renderInboxCount(parent);
+    this.renderNote(parent, dateKey, daily.note);
     // 週のストリップ（ほかの日へ移る）は最後に
     this.renderWeekStrip(parent, this.date);
 
@@ -725,6 +723,24 @@ export class CycleView extends ItemView {
       const open = parent.createEl("a", { cls: "lp-cycle-link lp-cycle-foot", text: "この日のファイルを開く" });
       open.onclick = () => void this.openFile(daily.file as TFile);
     }
+  }
+
+  /** 今日タブ：日次の「## ひとこと」。タップで書く・直す（以前の週間計画の一言メモの代わり） */
+  private renderNote(parent: HTMLElement, dateKey: string, note: string): void {
+    const card = parent.createEl("button", { cls: "lp-cycle-card lp-note-card" });
+    card.createSpan({ cls: "lp-cycle-card-title", text: "ひとこと" });
+    card.createSpan({ cls: `lp-note-text${note ? "" : " is-empty"}`, text: note || "気づいたこと・気分を書く" });
+    card.onclick = () =>
+      new RowEditModal(
+        this.app,
+        "ひとこと",
+        [{ label: "この日のひとこと", type: "textarea", placeholder: "気づいたこと・気分・明日へのメモ" }],
+        [note],
+        async ([text]) => {
+          await this.service.setNote(dateKey, text);
+          await this.afterWrite();
+        }
+      ).open();
   }
 
   private taskRow(list: HTMLElement, daily: DailyRecord, task: DailyRecord["tasks"][number]): void {
@@ -1098,7 +1114,21 @@ export class CycleView extends ItemView {
     menu.addSeparator();
     menu.addItem((m) =>
       m
-        .setTitle("見送る")
+        .setTitle("文を直す")
+        .setIcon("pencil")
+        .onClick(() =>
+          new RowEditModal(this.app, "Inbox の文を直す", [{ label: "内容", type: "textarea" }], [item.text], async ([text]) => {
+            if (!text.trim()) return false;
+            const ok = await this.editInbox((c) => renameInboxLine(c, item.raw, text));
+            if (!ok) new Notice("Inbox の行がほかで変わっていて保存できませんでした。入力は残してあります");
+            await this.afterWrite();
+            return ok;
+          }).open()
+        )
+    );
+    menu.addItem((m) =>
+      m
+        .setTitle("見送る（記録だけ残す）")
         .setIcon("archive")
         .onClick(() => void run("見送りました（_system/Inbox の振り分け.md に残っています）", "見送り", async () => {}))
     );
@@ -1616,8 +1646,32 @@ export class CycleView extends ItemView {
     if (this.plugin.settings.useRoles) {
       roles.createSpan({
         cls: "lp-cycle-muted",
-        text: shared.roles.length ? shared.roles.join("・") : "役割がまだありません（週間共有の「役割と重点タスク」に書く）",
+        text: shared.roles.length ? shared.roles.join("・") : "役割がまだありません",
       });
+      const edit = roles.createEl("a", { cls: "lp-cycle-link", text: shared.roles.length ? "直す" : "役割を書く" });
+      edit.onclick = (event) => {
+        event.preventDefault();
+        new RowEditModal(
+          this.app,
+          "役割",
+          [{ label: "役割（1行に1つ）", type: "textarea", placeholder: "夫\nトレーダー\n会社員" }],
+          [shared.roles.join("\n")],
+          async ([text]) => {
+            let ok = true;
+            await this.editShared((c) => {
+              const next = setRoles(c, text.split("\n"));
+              if (next === null) {
+                ok = false;
+                return c;
+              }
+              return next;
+            });
+            if (!ok) new Notice("外そうとした役割の下にメモがあります。md で消してから直してください");
+            await this.afterWrite();
+            return ok;
+          }
+        ).open();
+      };
     }
     return shared.roles;
   }

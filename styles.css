@@ -3900,3 +3900,11 @@ button.lp-board-card {
 .lp-board-col > summary { display: flex; align-items: center; gap: 6px; min-height: 36px; }
 .lp-board-chev { display: inline-flex; color: var(--text-muted); transition: transform 0.15s; }
 .lp-board-col[open] .lp-board-chev { transform: rotate(90deg); }
+
+/* 今日タブ：ひとこと（日次の ## ひとこと） */
+button.lp-note-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  width: 100%; height: auto; min-height: 48px; text-align: left; white-space: normal;
+}
+.lp-note-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-ui-small); }
+.lp-note-text.is-empty { color: var(--text-faint); }

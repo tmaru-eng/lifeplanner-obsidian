@@ -15,6 +15,7 @@ import {
   linkTarget,
   parseTasks,
   readSection,
+  writeSection,
   safeFileName,
   toggleTaskLine,
 } from "./cycle_logic";
@@ -339,6 +340,21 @@ export class CycleService {
       }
       await this.ensureFolder(path);
       await this.app.vault.create(path, appendTodayTask(dailyTemplate(dateKey), text));
+    });
+  }
+
+  /** 日次の「## ひとこと」を書き換える。ファイルが無ければこのとき作る。 */
+  async setNote(dateKey: string, text: string): Promise<void> {
+    const path = this.path("daily", dateKey);
+    await queued(path, async () => {
+      const existing = this.app.vault.getAbstractFileByPath(path);
+      if (existing instanceof TFile) {
+        await this.app.vault.process(existing, (content) => writeSection(content, "ひとこと", text));
+        return;
+      }
+      if (!text.trim()) return;
+      await this.ensureFolder(path);
+      await this.app.vault.create(path, writeSection(dailyTemplate(dateKey), "ひとこと", text));
     });
   }
 

@@ -64,3 +64,17 @@ export function removeInboxLine(content: string, raw: string): string | null {
   lines.splice(i, 1);
   return lines.join("\n");
 }
+
+/** その行の文だけ直す（ts などの印は残す）。見つからなければ null */
+export function renameInboxLine(content: string, raw: string, text: string): string | null {
+  const next = text.replace(/\r?\n/g, " ").trim();
+  if (!next) return null;
+  const lines = content.split("\n");
+  const i = lines.indexOf(raw);
+  if (i < 0) return null;
+  const m = /^- \[ \] (.+)$/.exec(raw);
+  if (!m) return null;
+  const tail = /(\s\[(?:ts|dest):[^\]]+\])+\s*$/.exec(m[1]);
+  lines[i] = `- [ ] ${next}${tail ? tail[0].trimEnd() : ""}`;
+  return lines.join("\n");
+}

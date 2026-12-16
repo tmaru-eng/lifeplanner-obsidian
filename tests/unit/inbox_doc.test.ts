@@ -35,3 +35,13 @@ test("最後の項目の次に足す", () => {
   assert.ok(addInboxLine("", "a", 1).includes("# Inbox\n\n- [ ] a [ts:1]"));
   assert.equal(addInboxLine("# Inbox\n\n- [ ] \n", "b", 2), "# Inbox\n\n- [ ] b [ts:2]\n");
 });
+
+import { renameInboxLine } from "../../src/services/inbox_doc";
+
+test("Inbox の文だけ直す", () => {
+  const c = "# Inbox\n\n- [ ] 牛乳 [ts:1]\n- [ ] 本\n";
+  assert.equal(renameInboxLine(c, "- [ ] 牛乳 [ts:1]", "豆乳"), "# Inbox\n\n- [ ] 豆乳 [ts:1]\n- [ ] 本\n");
+  assert.equal(renameInboxLine(c, "- [ ] 本", "本を買う"), "# Inbox\n\n- [ ] 牛乳 [ts:1]\n- [ ] 本を買う\n");
+  assert.equal(renameInboxLine(c, "- [ ] ない", "x"), null);
+  assert.equal(renameInboxLine(c, "- [ ] 本", "  "), null);
+});
