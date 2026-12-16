@@ -1095,16 +1095,19 @@ export class CycleView extends ItemView {
 
   private triageMenu(event: MouseEvent, item: InboxLine, subGoals: GoalRecord[]): void {
     // 振り分け先に書けてから Inbox の行を消す（途中で失敗しても消えない）。記録も残す
-    const run = async (label: string, where: string, write: () => Promise<void>) => {
+    // 行き先に書けたら true（書けなかったら false。入力を残したいときに使う）
+    const run = async (label: string, where: string, write: () => Promise<void>): Promise<boolean> => {
       // 二度押し・古い画面からの振り分けで二重にしない（#35）
-      if (triageBusy) return;
+      if (triageBusy) return false;
       triageBusy = true;
+      let written = false;
       try {
         if (!(await this.readInboxFile()).split("\n").includes(item.raw)) {
           new Notice("この項目はもう振り分け済みか、ほかで変わっていました。表示を読み直します");
-          return;
+          return false;
         }
         await write();
+        written = true;
         // 行き先に書けたらすぐ Inbox の行を消す（残ると、もう一度振り分けて二重になる）
         let removed = false;
         try {
@@ -1125,6 +1128,7 @@ export class CycleView extends ItemView {
         triageBusy = false;
         await this.afterWrite();
       }
+      return written;
     };
     const today = toDateKey(new Date());
     const menu = new Menu();
@@ -1196,7 +1200,23 @@ export class CycleView extends ItemView {
         )
     );
     menu.addItem((m) =>
-      m.setTitle("約束にする").setIcon("handshake").onClick(() => void run("約束にしました", "約束", () => this.addPromise(item.text)))
+      // 誰との約束かを先に聞く。やめたら何も書かず Inbox に残す
+      m.setTitle("約束にする").setIcon("handshake").onClick(() =>
+        new RowEditModal(
+          this.app,
+          "約束にする",
+          [
+            { label: "誰と", type: "text", placeholder: "例：妻・自分" },
+            { label: "何を？", type: "textarea" },
+          ],
+          ["", item.text],
+          async ([who, what]) => {
+            if (!what.trim()) return false;
+            // 書けなかったら閉じずに入力を残す
+            return await run("約束にしました", "約束", () => this.addPromise(what.trim(), who.trim()));
+          }
+        ).open()
+      )
     );
     menu.addSeparator();
     menu.addItem((m) =>
@@ -1995,9 +2015,17 @@ export class CycleView extends ItemView {
     const name = form.createEl("input", { type: "text", attr: { placeholder: "1週間で終わる小目標" } });
     const parentSelect = form.createEl("select");
     parentSelect.createEl("option", { value: "", text: "親の目標（任意）" });
-    goals
-      .filter((g) => g.kind !== "小目標" && g.status === "進行中")
-      .forEach((g) => parentSelect.createEl("option", { value: g.name, text: `${g.name}（${g.kind}）` }));
+    // 種類ごとにまとめ、小目標の親になりやすい短い目標（月間・四半期）から並べる
+    const candidates = goals.filter((g) => g.kind !== "小目標" && g.status === "進行中");
+    const rank = (kind: string) => ((GOAL_KINDS as readonly string[]).includes(kind) ? goalLevel(kind) : 0);
+    const kinds = Array.from(new Set(candidates.map((g) => g.kind))).sort((a, b) => rank(b) - rank(a));
+    kinds.forEach((kind) => {
+      const group = parentSelect.createEl("optgroup", { attr: { label: kind || "種類なし" } });
+      candidates
+        .filter((g) => g.kind === kind)
+        .sort((a, b) => a.name.localeCompare(b.name, "ja"))
+        .forEach((g) => group.createEl("option", { value: g.name, text: g.name }));
+    });
     const prio = form.createEl("select");
     [1, 2, 3].forEach((p) => prio.createEl("option", { value: String(p), text: `優先度 ${p}` }));
     prio.value = "2";
