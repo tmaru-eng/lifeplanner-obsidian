@@ -2315,9 +2315,18 @@ export class CycleView extends ItemView {
       setIcon(more, "more-horizontal");
       more.onclick = (event) => this.goalMenu(event, goal, all);
 
-      // 2段目：名前（タップで編集）
+      // 2段目：名前。子がある目標はタップで子を開く／閉じる（目標は上から開いて見るもの）。
+      // 子がない目標はタップで編集。編集は「…」のメニューからもできる
       const name = row.createEl("a", { cls: "lp-cycle-tree-name", text: goal.name });
-      name.onclick = () => this.editGoal(goal, all);
+      const canToggle = node.children.length > 0 && !narrowed;
+      name.onclick = () => {
+        if (canToggle) {
+          this.setTreeOpen(goal.name, !open);
+          void this.render();
+        } else {
+          this.editGoal(goal, all);
+        }
+      };
 
       // 3段目：期限・子・今週の小目標
       const foot = row.createDiv({ cls: "lp-cycle-tree-foot" });

@@ -3929,3 +3929,14 @@ body.is-mobile .lp-cycle-body::after {
 .lp-oldweek-card > summary { cursor: pointer; list-style: none; flex-wrap: wrap; }
 .lp-oldweek-card > summary::-webkit-details-marker { display: none; }
 .lp-oldweek-note ul { margin: 2px 0 8px; padding-left: 1.2em; }
+
+/* PC の Obsidian はボタンに左右 20px の余白を付けるので、目標の木の小さなアイコンボタンが幅 0 になっていた */
+.lp-cycle-body button.lp-cycle-tree-toggle,
+.lp-cycle-body button.lp-cycle-tree-more {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  justify-content: center;
+}
+.lp-cycle-body button.lp-cycle-tree-toggle svg,
+.lp-cycle-body button.lp-cycle-tree-more svg { flex: none; }
