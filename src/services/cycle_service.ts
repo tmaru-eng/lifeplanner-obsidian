@@ -360,18 +360,30 @@ export class CycleService {
     });
   }
 
-  /** 日次の「## ひとこと」を書き換える。ファイルが無ければこのとき作る。 */
-  async setNote(dateKey: string, text: string): Promise<void> {
+  /**
+   * 日次の「## ひとこと」を書き換える。ファイルが無ければこのとき作る。
+   * expected（開いたときの文）と今の文が違えば書かずに false（#34）。
+   */
+  async setNote(dateKey: string, text: string, expected: string): Promise<boolean> {
     const path = this.path("daily", dateKey);
-    await queued(path, async () => {
+    return queued(path, async () => {
       const existing = this.app.vault.getAbstractFileByPath(path);
       if (existing instanceof TFile) {
-        await this.app.vault.process(existing, (content) => writeSection(content, "ひとこと", text));
-        return;
+        let ok = true;
+        await this.app.vault.process(existing, (content) => {
+          if (readSection(content, "ひとこと") !== expected.trim()) {
+            ok = false;
+            return content;
+          }
+          return writeSection(content, "ひとこと", text);
+        });
+        return ok;
       }
-      if (!text.trim()) return;
+      if (expected.trim()) return false;
+      if (!text.trim()) return true;
       await this.ensureFolder(path);
       await this.app.vault.create(path, writeSection(dailyTemplate(dateKey), "ひとこと", text));
+      return true;
     });
   }
 

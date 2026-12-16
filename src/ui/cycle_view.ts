@@ -737,8 +737,10 @@ export class CycleView extends ItemView {
         [{ label: "この日のひとこと", type: "textarea", placeholder: "気づいたこと・気分・明日へのメモ" }],
         [note],
         async ([text]) => {
-          await this.service.setNote(dateKey, text);
+          const ok = await this.service.setNote(dateKey, text, note);
+          if (!ok) new Notice("ひとことがほかで変わっていたので保存していません。入力は残してあります（閉じて開き直すと最新が見えます）");
           await this.afterWrite();
+          return ok;
         }
       ).open();
   }
@@ -940,6 +942,7 @@ export class CycleView extends ItemView {
   }
 
   private inboxOpen = false;
+  private triageBusy = false;
 
   /** 今日タブ：Inbox の件数だけ。タップで今週タブ（振り分け）へ。 */
   private async renderInboxCount(parent: HTMLElement): Promise<void> {
@@ -1029,17 +1032,30 @@ export class CycleView extends ItemView {
   private triageMenu(event: MouseEvent, item: InboxLine, subGoals: GoalRecord[]): void {
     // 振り分け先に書けてから Inbox の行を消す（途中で失敗しても消えない）。記録も残す
     const run = async (label: string, where: string, write: () => Promise<void>) => {
+      // 二度押し・古い画面からの振り分けで二重にしない（#35）
+      if (this.triageBusy) return;
+      this.triageBusy = true;
       try {
+        if (!(await this.readInboxFile()).split("\n").includes(item.raw)) {
+          new Notice("この項目はもう振り分け済みか、ほかで変わっていました。表示を読み直します");
+          return;
+        }
         await write();
-        // 記録を残してから Inbox の行を消す（記録に失敗したら消さない）
-        await this.logInbox(item.text, where);
+        // 行き先に書けたらすぐ Inbox の行を消す（残ると、もう一度振り分けて二重になる）
         const removed = await this.editInbox((c) => removeInboxLine(c, item.raw));
         if (!removed) new Notice("Inbox の行がほかで変わっていたので、Inbox からは消していません");
+        try {
+          await this.logInbox(item.text, where);
+        } catch {
+          // 記録は控え。失敗しても振り分けは済んでいる
+        }
         new Notice(`「${item.text}」を${label}`);
       } catch (error) {
         new Notice(error instanceof Error ? error.message : String(error));
+      } finally {
+        this.triageBusy = false;
+        await this.afterWrite();
       }
-      await this.afterWrite();
     };
     const today = toDateKey(new Date());
     const menu = new Menu();
@@ -1617,7 +1633,16 @@ export class CycleView extends ItemView {
       const save = async () => {
         this.themeEditing = false;
         if (input.value.trim() !== theme) {
-          await this.editShared((c) => setMonthTheme(c, month, input.value));
+          let ok = true;
+          await this.editShared((c) => {
+            // 開いたときのテーマと今のテーマが違えば上書きしない（#34）
+            if ((parseWeeklyShared(c).monthThemes[month] ?? "").trim() !== theme) {
+              ok = false;
+              return c;
+            }
+            return setMonthTheme(c, month, input.value);
+          });
+          if (!ok) new Notice(`テーマがほかで変わっていたので保存していません。書いた文：${input.value}`, 10000);
           await this.afterWrite();
         } else {
           void this.render();
@@ -2827,7 +2852,11 @@ export class CycleView extends ItemView {
     const box = card.createDiv({ cls: `lp-cycle-fd is-cols-${columns.length}` });
     const list = box.createDiv({ cls: "lp-cycle-fd-list" });
 
+    // 開いたとき（と自分が最後に書いたとき）の中身。ほかで変わっていたら上書きしない（#33）
+    let base = JSON.stringify(parseFoundation(raw, type));
+    let blocked = false;
     const save = async () => {
+      if (blocked) return;
       let file = this.app.vault.getAbstractFileByPath(path);
       const filled = rows.some((row) => row.some((cell) => cell.trim().length > 0));
       if (!(file instanceof TFile) && !filled) {
@@ -2840,9 +2869,24 @@ export class CycleView extends ItemView {
           await this.app.vault.createFolder(dir);
         }
         file = await this.app.vault.create(path, serializeFoundation("", type, rows));
+        base = JSON.stringify(parseFoundation(serializeFoundation("", type, rows), type));
         return;
       }
-      await this.app.vault.process(file as TFile, (current) => serializeFoundation(current, type, rows));
+      let conflict = false;
+      await this.app.vault.process(file as TFile, (current) => {
+        if (JSON.stringify(parseFoundation(current, type)) !== base) {
+          conflict = true;
+          return current;
+        }
+        const next = serializeFoundation(current, type, rows);
+        base = JSON.stringify(parseFoundation(next, type));
+        return next;
+      });
+      if (conflict) {
+        blocked = true;
+        const saved = await this.service.saveConflict(label, serializeFoundation("", type, rows));
+        new Notice(`${label}がほかの端末で変わっていたので、上書きしませんでした。入力は ${saved.path} に残しました。開き直してください`, 10000);
+      }
     };
     const saveSoon = debounce(() => void save(), 500, true);
     this.flushFoundation = async () => {
