@@ -193,6 +193,6 @@ test("同じタスクがもうあるか（明日へ送ったものは除く）�
   const c = "## 今日のタスク\n- [ ] a\n- [>] b\n## 持ち越し\n- [x] c\n";
   assert.equal(hasOpenTask(c, "a"), true);
   assert.equal(hasOpenTask(c, "b"), false);
-  assert.equal(hasOpenTask(c, "c"), true);
+  assert.equal(hasOpenTask(c, "c"), false);
   assert.equal(hasOpenTask(c, "d"), false);
 });

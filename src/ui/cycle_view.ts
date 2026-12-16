@@ -153,6 +153,7 @@ export class CycleView extends ItemView {
   }, 300, true);
   private waitingBlur = false;
   private refocusAdd = false;
+  private addDraft = "";
 
   constructor(leaf: WorkspaceLeaf, plugin: LifePlannerPlugin, mode: CycleMode) {
     super(leaf);
@@ -836,6 +837,11 @@ export class CycleView extends ItemView {
       type: "text",
       attr: { placeholder: "1〜2日で終わるタスクを追加" },
     });
+    // 書きかけは描き直しても残す（同期や保存失敗で消さない。PR #48 レビュー）
+    input.value = this.addDraft;
+    input.addEventListener("input", () => {
+      this.addDraft = input.value;
+    });
     const select = row.createEl("select");
     select.createEl("option", { value: "", text: "小目標なし" });
     subGoals.forEach((goal) => select.createEl("option", { value: goal.name, text: goal.name }));
@@ -849,14 +855,22 @@ export class CycleView extends ItemView {
       // 保存中は次を受け付けない（連打で二重にしない。#41）
       busy = true;
       add.addClass("is-busy");
+      input.readOnly = true;
       try {
         const added = await this.service.addTask(dateKey, goal ? `${trimmed}（[[${goal}]]）` : trimmed);
-        if (!added) new Notice("同じタスクがもうこの日にあります");
+        if (!added) new Notice("同じタスクがもうこの日にあります（まだ済んでいないもの）");
         else await this.markPoolTodo(trimmed, goal);
-        input.value = "";
+        // 入力欄から足したときだけ欄を空にする（チップから足したときは書きかけを残す）
+        if (input.value.trim() === trimmed) {
+          input.value = "";
+          this.addDraft = "";
+        }
         this.refocusAdd = true;
+      } catch (error) {
+        new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
       } finally {
         busy = false;
+        input.readOnly = false;
         await this.afterWrite();
       }
     };
@@ -1473,7 +1487,9 @@ export class CycleView extends ItemView {
       // ほかの習慣は足さない（ほかの端末で外した習慣を戻さないため。#37）
       const step = (c: string): string | null => {
         let base = ensureHabitTable(c, titles);
-        if (target) base = addHabitRow(base, target) ?? base;
+        // 表が空（まだこの週に写していない）なら画面の習慣を写す。あれば変える習慣だけ足す
+        if (readHabits(base).length === 0) base = titles.reduce((acc, t) => addHabitRow(acc, t) ?? acc, base);
+        else if (target) base = addHabitRow(base, target) ?? base;
         return fn(base);
       };
       try {
