@@ -203,3 +203,25 @@ test("同じタスクがもうあるか（明日へ送ったものは除く）�
   assert.equal(hasOpenTask(c, "c"), false);
   assert.equal(hasOpenTask(c, "d"), false);
 });
+
+import { appendCarriedTask, removeCarriedTask, unmarkMovedLine } from "../../src/services/cycle_logic";
+
+test("明日へを取り消す：[>] だけを [ ] に戻す", () => {
+  assert.equal(unmarkMovedLine("## 今日のタスク\n- [>] a\n", 1, "a"), "## 今日のタスク\n- [ ] a\n");
+  assert.equal(unmarkMovedLine("## 今日のタスク\n- [ ] a\n", 1, "a"), null);
+  assert.equal(unmarkMovedLine("## 今日のタスク\n- [x] a\n", 1, "a"), null);
+});
+
+test("明日へを取り消す：翌日の持ち越しから外す", () => {
+  const next = appendCarriedTask("## 今日のタスク\n- [ ] b\n\n## 持ち越し\n\n## ひとこと\n", "a");
+  const r = removeCarriedTask(next, "a");
+  assert.equal(r.result, "removed");
+  assert.equal(r.content.includes("- [ ] a"), false);
+  assert.equal(r.content.includes("- [ ] b"), true);
+  // 今日のタスクにある同じ文は触らない
+  assert.equal(removeCarriedTask("## 今日のタスク\n- [ ] a\n", "a").result, "absent");
+  // 翌日で済み・明日へにしたものは外さない
+  assert.equal(removeCarriedTask("## 持ち越し\n- [x] a\n", "a").result, "blocked");
+  assert.equal(removeCarriedTask("## 持ち越し\n- [>] a\n", "a").result, "blocked");
+  assert.equal(removeCarriedTask("## 持ち越し\n- [ ] a\n- [ ] a\n", "a").result, "blocked");
+});

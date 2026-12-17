@@ -243,6 +243,35 @@ export function markMovedLine(content: string, line: number, expectedText: strin
   return lines.join("\n");
 }
 
+/** 「明日へ」（`- [>]`）を取り消して `- [ ]` に戻す。`[>]` でなければ null。 */
+export function unmarkMovedLine(content: string, line: number, expectedText: string): string | null {
+  const lines = content.split("\n");
+  const index = findTaskLine(lines, line, expectedText);
+  if (index < 0 || !/^- \[>\] /.test(lines[index])) {
+    return null;
+  }
+  lines[index] = `- [ ] ${expectedText}`;
+  return lines.join("\n");
+}
+
+/**
+ * 「明日へ」を取り消すとき、翌日の `## 持ち越し` に足した行を外す。
+ * - removed：まだ済んでいない行を1つ外した
+ * - absent：持ち越しに無い（手で消した・足していない）。何もしない
+ * - blocked：翌日の側で済み・明日へにしてある、または同じ文が2つ以上。触らない
+ */
+export function removeCarriedTask(
+  content: string,
+  text: string
+): { content: string; result: "removed" | "absent" | "blocked" } {
+  const same = parseTasks(content).filter((t) => t.section === "carried" && t.text === text.trim());
+  if (same.length === 0) return { content, result: "absent" };
+  if (same.length > 1 || same[0].done || same[0].moved) return { content, result: "blocked" };
+  const lines = content.split("\n");
+  lines.splice(same[0].line, 1);
+  return { content: lines.join("\n"), result: "removed" };
+}
+
 /** 小目標の本文「1〜2日で終わる単位のタスク」の箇条書きを候補として取り出す。 */
 export function extractCandidates(content: string): string[] {
   // 完了（[x]）にしたものは出さない。印の意味は task_pool.ts

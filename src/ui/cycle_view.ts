@@ -851,6 +851,22 @@ export class CycleView extends ItemView {
       text.createSpan({ cls: "lp-cycle-muted", text: " 翌日へ持ち越し済み" });
     }
     task.links.forEach((link) => this.goalPill(text, link));
+    // 明日へ回したのを押し間違えたとき、その場で戻す（締めた日は夜に写してあるので出さない）
+    if (task.moved && daily.file && !daily.settled) {
+      const actions = row.createDiv({ cls: "lp-cycle-task-actions" });
+      const undo = actions.createEl("button", {
+        cls: "lp-cycle-icon-btn",
+        attr: { "aria-label": "明日へ回したのを戻す", title: "明日へ回したのを戻す" },
+      });
+      setIcon(undo, "undo");
+      undo.onclick = async () => {
+        const result = await this.service.undoMoveToNextDay(daily.file as TFile, daily.dateKey, task);
+        if (result === "blocked") new Notice("翌日の側で済み・明日へにしてあるので、戻しませんでした");
+        else if (result === "failed") new Notice("戻せませんでした。表示を読み直します");
+        await this.afterWrite();
+      };
+      return;
+    }
     if (task.done || task.moved || !daily.file) {
       return;
     }
@@ -863,6 +879,8 @@ export class CycleView extends ItemView {
         const ok = await this.service.moveToNextDay(daily.file as TFile, daily.dateKey, task);
         if (!ok) {
           new Notice("移せませんでした。表示を読み直します");
+        } else {
+          new Notice("明日へ回しました（行の右の戻すボタンで取り消せます）");
         }
         await this.afterWrite();
       };
