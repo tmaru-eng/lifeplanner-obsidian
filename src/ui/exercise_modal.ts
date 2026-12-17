@@ -116,8 +116,11 @@ export class ExerciseModal extends Modal {
             if (next === null) {
               ok = false;
             } else {
-              const dir = this.path.split("/").slice(0, -1).join("/");
-              if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+              let parent = "";
+              for (const part of this.path.split("/").slice(0, -1)) {
+                parent = parent ? `${parent}/${part}` : part;
+                if (!this.app.vault.getAbstractFileByPath(parent)) await this.app.vault.createFolder(parent);
+              }
               file = await this.app.vault.create(normalizePath(this.path), next);
             }
           } else {

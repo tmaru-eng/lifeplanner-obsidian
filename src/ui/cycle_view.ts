@@ -103,6 +103,11 @@ type BoardTask = PoolTask & { goal: GoalRecord | null; path: string; heading: st
 let triageBusy = false;
 let pendingScroll: string | null = null;
 
+/** 約束の行を見分ける鍵（済み・未で raw は変わるので、誰と｜何を で見る） */
+function promiseKey(row: PromiseRow): string {
+  return `${row.who}\u0000${row.what}`;
+}
+
 export class CycleView extends ItemView {
   private plugin: LifePlannerPlugin;
   private mode: CycleMode;
@@ -425,8 +430,7 @@ export class CycleView extends ItemView {
     if (!create) return false;
     const next = fn("# タスク（目標なし）\n");
     if (next === null) return false;
-    const folder = path.split("/").slice(0, -1).join("/");
-    if (folder && !this.app.vault.getAbstractFileByPath(folder)) await this.app.vault.createFolder(folder);
+    await this.service.ensureFolder(path);
     await this.app.vault.create(path, next);
     return true;
   }
@@ -1033,8 +1037,7 @@ export class CycleView extends ItemView {
       await this.app.vault.process(file, (c) => `${c.replace(/\s*$/, "")}\n${line}\n`);
       return;
     }
-    const dir = path.split("/").slice(0, -1).join("/");
-    if (!this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    await this.service.ensureFolder(path);
     await this.app.vault.create(path, `# Inbox の振り分け\n\n${line}\n`);
   }
 
@@ -1057,9 +1060,10 @@ export class CycleView extends ItemView {
   }
 
   /** どのタブからでも Inbox に入れる（上のタブの横の「＋」）。 */
-  private openCapture(): void {
+  private openCapture(initial = ""): void {
     const view = this;
     class Capture extends Modal {
+      private closed = false;
       onOpen() {
         this.modalEl.addClass("lp-capture-modal");
         this.titleEl.setText("Inbox に入れる");
@@ -1068,6 +1072,7 @@ export class CycleView extends ItemView {
           cls: "lp-capture-input",
           attr: { placeholder: "思いついたことを1行で（振り分けは今週タブで）" },
         });
+        input.value = initial;
         const row = this.contentEl.createDiv({ cls: "lp-capture-actions" });
         const ok = row.createEl("button", { text: "入れる", cls: "mod-cta" });
         const submit = async () => {
@@ -1078,14 +1083,19 @@ export class CycleView extends ItemView {
           try {
             await view.editInbox((c) => addInboxLine(c, text));
           } catch {
+            new Notice("Inbox に保存できませんでした。保存先を確認してください。入力は残してあります");
+            // 保存中に Esc などで閉じていたら、入力を入れて開き直す
+            if (this.closed) {
+              view.openCapture(text);
+              return;
+            }
             ok.disabled = false;
             input.readOnly = false;
-            new Notice("Inbox に保存できませんでした。保存先を確認してください。入力は残してあります");
             input.focus();
             return;
           }
           new Notice("Inbox に入れました");
-          this.close();
+          if (!this.closed) this.close();
           await view.afterWrite();
         };
         ok.onclick = () => void submit();
@@ -1095,6 +1105,7 @@ export class CycleView extends ItemView {
         window.setTimeout(() => input.focus(), 50);
       }
       onClose() {
+        this.closed = true;
         this.contentEl.empty();
       }
     }
@@ -1340,8 +1351,10 @@ export class CycleView extends ItemView {
     const file = this.app.vault.getAbstractFileByPath(this.promisePath());
     const rows = file instanceof TFile ? readPromises(await this.app.vault.cachedRead(file)) : [];
     const open = rows.filter((r) => !r.done);
+    // この画面で済みにした約束は、未にもどせるよう残して見せる（#44：最後の1件を済みにしても欄を消さない）
+    const justDone = rows.filter((r) => r.done && this.promiseJustDone.has(promiseKey(r)));
     // 済んでいない約束がある日だけ出す。足すのは「＋」→ 振り分けの「約束にする」
-    if (open.length === 0) return;
+    if (open.length === 0 && justDone.length === 0) return;
     const card = parent.createEl("details", { cls: "lp-cycle-card lp-promise-card" });
     card.open = this.promiseOpen || open.length > 0;
     card.addEventListener("toggle", () => {
@@ -1364,9 +1377,11 @@ export class CycleView extends ItemView {
     const toggle = async (row: PromiseRow, done: boolean) => {
       const ok = await this.editPromises((c) => setPromiseDone(c, row.raw, done));
       if (!ok) new Notice("約束の行がほかで変わっていました。もう一度開き直してください");
+      else if (done) this.promiseJustDone.add(promiseKey(row));
+      else this.promiseJustDone.delete(promiseKey(row));
       await this.afterWrite();
     };
-    (this.promiseShowAll ? [...open, ...rows.filter((r) => r.done)] : open).forEach((row) => {
+    (this.promiseShowAll ? [...open, ...rows.filter((r) => r.done)] : [...open, ...justDone]).forEach((row) => {
       // 丸で済み／未、文をタップで直す（誤って済みにしないよう分ける）
       const line = list.createDiv({ cls: `lp-promise-line${row.done ? " is-done" : ""}` });
       const mark = line.createEl("button", {
@@ -1400,6 +1415,8 @@ export class CycleView extends ItemView {
 
   private promiseOpen = false;
   private promiseShowAll = false;
+  /** この画面で済みにした約束（誰と｜何を）。開き直すまで欄に残す */
+  private promiseJustDone = new Set<string>();
 
   private static PROMISE_TABLE: TableSpec = { mustHave: ["誰と", "何を"], columns: ["処理", "誰と", "何を？"] };
 
@@ -1472,8 +1489,7 @@ export class CycleView extends ItemView {
         },
         this.plugin.settings.defaultTags
       );
-      const dir = state.path.split("/").slice(0, -1).join("/");
-      if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+      await this.service.ensureFolder(state.path);
       file = await this.app.vault.create(state.path, content);
     }
     let ok = true;
@@ -1763,8 +1779,7 @@ export class CycleView extends ItemView {
       return;
     }
     const base = serializeWeeklyShared({ routineActions: [], roles: [], monthThemes: {} }, this.plugin.settings.defaultTags);
-    const dir = path.split("/").slice(0, -1).join("/");
-    if (dir && !this.app.vault.getAbstractFileByPath(dir)) await this.app.vault.createFolder(dir);
+    await this.service.ensureFolder(path);
     await this.app.vault.create(path, fn(base));
   }
 
@@ -3193,10 +3208,7 @@ export class CycleView extends ItemView {
         if (base !== null) return stop();
         if (!filled) return;
         this.selfWriteUntil = Date.now() + 1500;
-        const dir = path.split("/").slice(0, -1).join("/");
-        if (dir && !this.app.vault.getAbstractFileByPath(dir)) {
-          await this.app.vault.createFolder(dir);
-        }
+        await this.service.ensureFolder(path);
         const text = serializeFoundation("", type, rows);
         file = await this.app.vault.create(path, text);
         base = text;

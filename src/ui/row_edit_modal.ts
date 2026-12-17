@@ -1,4 +1,4 @@
-import { App, Modal } from "obsidian";
+import { App, Modal, Notice } from "obsidian";
 
 export interface RowField {
   label: string;
@@ -23,6 +23,8 @@ export class RowEditModal extends Modal {
   ) {
     super(app);
   }
+
+  private closed = false;
 
   onOpen(): void {
     this.modalEl.addClass("lp-row-modal");
@@ -61,14 +63,32 @@ export class RowEditModal extends Modal {
       };
     }
     const save = actions.createEl("button", { text: "保存", cls: "mod-cta" });
+    let saving = false;
     save.onclick = async () => {
-      if ((await this.onSave(inputs.map((el) => el.value))) === false) return;
-      this.close();
+      if (saving) return;
+      saving = true;
+      const values = inputs.map((el) => el.value);
+      let ok: boolean | void = false;
+      try {
+        ok = await this.onSave(values);
+      } catch (error) {
+        console.error(error);
+        new Notice("保存できませんでした。入力は残してあります");
+      } finally {
+        saving = false;
+      }
+      if (ok === false) {
+        // 保存中に Esc などで閉じていたら、入力を入れて開き直す（「入力は残してあります」を本当にする）
+        if (this.closed) new RowEditModal(this.app, this.heading, this.fields, values, this.onSave, this.onDelete).open();
+        return;
+      }
+      if (!this.closed) this.close();
     };
     window.setTimeout(() => inputs.find((el) => !(el instanceof HTMLSelectElement))?.focus(), 50);
   }
 
   onClose(): void {
+    this.closed = true;
     this.contentEl.empty();
   }
 }
