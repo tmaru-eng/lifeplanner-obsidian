@@ -281,7 +281,15 @@ export class GoalEditorModal extends Modal {
     for (const field of fields) {
       const box = bodyWrap.createDiv({ cls: "lp-goal-editor-field is-wide" });
       box.createDiv({ cls: "lp-goal-editor-label", text: field.title });
-      const area = box.createEl("textarea", { attr: { rows: "2", placeholder: "- " } });
+      const isTasks = field.title.includes("タスク");
+      if (isTasks) {
+        // 書き方で行き先が変わるので、欄の上に一言だけ出す（プール／やる）
+        box.createDiv({
+          cls: "lp-goal-editor-hint",
+          text: "1行に1つ。「- 案」はプール（まだ決めていない）、「- [ ] 案」はやる。どちらも今日タブの候補に出ます",
+        });
+      }
+      const area = box.createEl("textarea", { attr: { rows: "2", placeholder: isTasks ? "- 5km走る" : "- " } });
       area.value = field.body;
       const grow = () => {
         area.style.height = "auto";

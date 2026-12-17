@@ -3042,6 +3042,11 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   font-size: 0.8em;
   color: var(--text-muted);
 }
+.lp-goal-editor-hint {
+  font-size: 0.75em;
+  color: var(--text-faint, var(--text-muted));
+  line-height: 1.4;
+}
 .lp-goal-editor-status { flex-wrap: wrap; align-self: stretch; }
 .lp-goal-editor-status button { flex: 1 1 auto; }
 .lp-goal-editor-sections {
