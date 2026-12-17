@@ -3950,3 +3950,32 @@ body.is-mobile .lp-cycle-body::after {
 .lp-cycle-tree-name.is-drill::after { content: " ›"; color: var(--text-faint); font-weight: 400; }
 .lp-cycle-tree-name.is-root { cursor: pointer; }
 .lp-cycle-tree-name.is-root::before { content: "‹ "; color: var(--text-faint); font-weight: 400; }
+
+/* ===== iPhone で押す場所を 44px 以上に（#42・#43、2026-12-17） ===== */
+/* タスク行：明日へ・…（消すは … の中） */
+.lp-cycle-task-actions { gap: 8px; }
+.lp-cycle-task-actions button.lp-cycle-icon-btn { width: 44px; min-width: 44px; height: 44px; }
+.lp-cycle-task-actions button.lp-cycle-icon-btn svg { width: 18px; height: 18px; }
+
+/* 習慣の表：広いときは「名前＋7マス」、マスは 44px */
+.lp-habit-row { grid-template-columns: minmax(80px, 1fr) repeat(7, 44px); gap: 4px; }
+button.lp-habit-cell { width: 44px; height: 44px; }
+/* 狭いときは名前を上の行、7マスを下の行に分け、マスを幅いっぱいに等分する（日曜が切れないように） */
+@container lpcycle (max-width: 520px) {
+  .lp-habit-table { gap: 8px; }
+  .lp-habit-row { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .lp-habit-row .lp-habit-name { grid-column: 1 / -1; white-space: normal; font-size: 0.88em; line-height: 1.3; }
+  .lp-habit-row.is-head .lp-habit-name { display: none; }
+  button.lp-habit-cell { width: 100%; min-width: 0; height: 44px; }
+}
+@container lpcycle (max-width: 400px) {
+  .lp-habit-row { gap: 2px; }
+}
+
+/* 習慣の編集：削除 */
+button.lp-habit-del { width: 44px; height: 44px; }
+
+/* 役割：切り替えは 44px。目標の横のピルは見た目を変えず、押せる範囲だけ上下に広げる */
+button.lp-role-toggle { height: auto; min-height: 44px; padding: 0 14px; }
+button.lp-role-pill { position: relative; overflow: visible; min-width: 44px; }
+button.lp-role-pill::after { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
