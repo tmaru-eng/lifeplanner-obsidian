@@ -3066,11 +3066,13 @@ export class CycleView extends ItemView {
     WEEK_REVIEW_PARTS.forEach((p) => {
       base.set(p.title, entry?.parts.find((x) => x.title.toLowerCase() === p.title.toLowerCase())?.body ?? "");
     });
-    const written = WEEK_REVIEW_PARTS.some((p) => base.get(p.title));
+    // Claude との1on1で書かれた別の小見出しも「記録あり」に数える
+    const written = !!entry && (!!entry.intro || entry.parts.some((p) => p.body));
+    const hasDraft = WEEK_REVIEW_PARTS.some((p) => this.reviewDraft.has(`${week}|${p.title}`));
 
     const card = parent.createDiv({ cls: `lp-cycle-card lp-rv-form${written ? " is-done" : ""}` });
     const head = card.createDiv({ cls: "lp-rv-form-head" });
-    head.createDiv({ cls: "lp-cycle-card-title", text: "週の振り返り" });
+    head.createDiv({ cls: "lp-cycle-card-title", text: "週の1on1" });
     const seg = head.createDiv({ cls: "lp-cycle-seg" });
     for (const [w, label] of [
       [lastWeek, "先週"],
@@ -3084,13 +3086,23 @@ export class CycleView extends ItemView {
     }
     card.createDiv({
       cls: "lp-cycle-muted",
-      text: `${Number(slot.month.slice(5))}月${slot.week}週目（${week}）・${written ? "記録あり。直して保存できます" : "まだ書いていません"}`,
+      text: `${Number(slot.month.slice(5))}月${slot.week}週目（${week}）・${written ? "記録あり（下の週ごとの記録）" : "まだです"}`,
+    });
+    card.createDiv({
+      cls: "lp-cycle-muted",
+      text: "1on1 は Claude Code と話して進めます。質問に答えると深掘りし、最後に目標・タスクを棚卸しして、ここの月の記録に残します。",
     });
 
+    // 手で書く・直す欄はふだんたたむ（1on1 の結果は Claude が書く）
+    const manual = card.createEl("details", { cls: "lp-rv-form-manual" });
+    manual.open = hasDraft;
+    manual.createEl("summary", { text: written ? "手で直す" : "手で書く" });
+    const grows: Array<() => void> = [];
+    manual.addEventListener("toggle", () => grows.forEach((g) => g()));
     const areas: Array<{ title: string; area: HTMLTextAreaElement }> = [];
     for (const part of WEEK_REVIEW_PARTS) {
       const key = `${week}|${part.title}`;
-      const box = card.createDiv({ cls: `lp-rv-form-field is-${partTone(part.title)}` });
+      const box = manual.createDiv({ cls: `lp-rv-form-field is-${partTone(part.title)}` });
       box.createDiv({ cls: "lp-rv-form-label", text: part.label });
       const area = box.createEl("textarea", { attr: { rows: "2", placeholder: part.hint } });
       area.value = this.reviewDraft.get(key) ?? base.get(part.title) ?? "";
@@ -3099,13 +3111,14 @@ export class CycleView extends ItemView {
         area.style.height = `${area.scrollHeight}px`;
       };
       window.requestAnimationFrame(grow);
+      grows.push(grow);
       area.oninput = () => {
         this.reviewDraft.set(key, area.value);
         grow();
       };
       areas.push({ title: part.title, area });
     }
-    const foot = card.createDiv({ cls: "lp-rv-form-foot" });
+    const foot = manual.createDiv({ cls: "lp-rv-form-foot" });
     const save = foot.createEl("button", { text: "保存", cls: "mod-cta" });
     let busy = false;
     save.onclick = async () => {

@@ -3421,6 +3421,7 @@ body.is-phone .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
 .lp-rv-part.is-keep { --lp-rv: var(--color-green); }
 .lp-rv-part.is-problem { --lp-rv: var(--color-red); }
 .lp-rv-part.is-try { --lp-rv: var(--color-blue); }
+.lp-rv-part.is-inventory { --lp-rv: var(--color-orange); grid-column: 1 / -1; }
 .lp-rv-part-title {
   font-size: 0.78em;
   font-weight: 700;
@@ -4052,6 +4053,11 @@ button.lp-goal-day.is-past.is-none { color: var(--text-faint); background: var(-
 .lp-rv-form-field.is-keep { --lp-rv: var(--color-green); }
 .lp-rv-form-field.is-problem { --lp-rv: var(--color-red); }
 .lp-rv-form-field.is-try { --lp-rv: var(--color-blue); }
+.lp-rv-form-field.is-inventory { --lp-rv: var(--color-orange); }
+.lp-rv-form-manual { display: block; }
+.lp-rv-form-manual[open] > summary { margin-bottom: 10px; }
+.lp-rv-form-manual > summary { cursor: pointer; padding: 12px 0; font-weight: 600; }
+.lp-rv-form-manual > .lp-rv-form-field + .lp-rv-form-field { margin-top: 10px; }
 .lp-rv-form-label {
   font-size: 0.8em;
   font-weight: 700;

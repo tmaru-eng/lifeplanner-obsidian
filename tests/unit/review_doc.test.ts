@@ -35,6 +35,7 @@ test("小見出しの種類", () => {
   assert.equal(partTone("mental"), "mental");
   assert.equal(partTone("取り組み事項"), "work");
   assert.equal(partTone("Problem"), "problem");
+  assert.equal(partTone("棚卸し"), "inventory");
 });
 
 import { upsertWeekReview, findWeekEntry } from "../../src/services/review_doc";
