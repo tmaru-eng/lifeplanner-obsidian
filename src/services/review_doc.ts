@@ -43,8 +43,9 @@ export function parseReviewDoc(content: string): ReviewEntry[] {
 }
 
 /** 小見出しの種類（色分け用）。 */
-export function partTone(title: string): "mental" | "work" | "keep" | "problem" | "try" | "other" {
+export function partTone(title: string): "mental" | "work" | "keep" | "problem" | "try" | "inventory" | "other" {
   const t = title.toLowerCase();
+  if (t.includes("棚卸")) return "inventory";
   if (t.includes("mental") || t.includes("メンタル") || t.includes("気持ち")) return "mental";
   if (t.includes("keep")) return "keep";
   if (t.includes("problem")) return "problem";
@@ -60,6 +61,7 @@ export const WEEK_REVIEW_PARTS: Array<{ title: string; label: string; hint: stri
   { title: "keep", label: "Keep", hint: "- 続けたいこと" },
   { title: "problem", label: "Problem", hint: "- うまくいかなかったこと" },
   { title: "try", label: "Try", hint: "- 来週ためすこと" },
+  { title: "棚卸し", label: "棚卸し", hint: "- 続ける・止める・やめる目標、足す・外すタスク、新しい目標の候補" },
 ];
 
 /** その ISO 週の節を探す（見出しに（2026-W51）を含む ## ）。 */
