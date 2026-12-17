@@ -2323,18 +2323,6 @@
   color: var(--text-muted);
 }
 
-.lp-cycle-1on1 {
-  border-left: 4px solid var(--interactive-accent);
-}
-
-.lp-cycle-1on1.is-done {
-  border-left-color: var(--lp-good);
-}
-
-.lp-cycle-1on1 button {
-  align-self: flex-start;
-}
-
 .lp-cycle-review {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3407,24 +3395,6 @@ body.is-phone .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
 .lp-cycle-add-goal summary { font-weight: 600; cursor: pointer; }
 
 /* 振り返り */
-.lp-rv-starts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-.lp-rv-start {
-  height: auto;
-  min-height: 56px;
-  padding: 8px 4px;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-}
-.lp-rv-start-label { font-weight: 700; font-size: 1.05em; }
-.lp-rv-start-time { font-size: 0.75em; opacity: 0.75; }
 .lp-rv-section-head {
   display: flex;
   align-items: baseline;
@@ -3545,7 +3515,6 @@ body.is-phone .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .lp-ex-add { align-self: flex-start; border-radius: 999px; }
 @container lpcycle (max-width: 560px) {
-  .lp-rv-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .lp-ex-top {
   position: sticky;
@@ -4050,4 +4019,55 @@ button.lp-goal-day.is-past.is-none { color: var(--text-faint); background: var(-
 .lp-cycle-goal-mark {
   margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.7em;
   border: 1px solid var(--interactive-accent); color: var(--text-accent); vertical-align: middle;
+}
+
+/* 週の振り返りを書く欄（1on1 の結果。2026-12-18） */
+.lp-rv-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-left: 4px solid var(--interactive-accent);
+}
+.lp-rv-form.is-done { border-left-color: var(--lp-good, var(--color-green)); }
+.lp-rv-form-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lp-rv-form-head .lp-cycle-seg { margin: 0; }
+.lp-rv-form-head .lp-cycle-seg button { min-height: 36px; }
+.lp-rv-form-field {
+  --lp-rv: var(--text-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 8px;
+  border-left: 3px solid var(--lp-rv);
+}
+.lp-rv-form-field.is-mental { --lp-rv: var(--color-purple); }
+.lp-rv-form-field.is-work { --lp-rv: var(--color-cyan); }
+.lp-rv-form-field.is-keep { --lp-rv: var(--color-green); }
+.lp-rv-form-field.is-problem { --lp-rv: var(--color-red); }
+.lp-rv-form-field.is-try { --lp-rv: var(--color-blue); }
+.lp-rv-form-label {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.lp-rv-form-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.5;
+}
+.lp-rv-form-foot { display: flex; justify-content: flex-end; }
+.lp-rv-form-foot button { min-height: 44px; padding: 0 24px; }
+@media (max-width: 600px) {
+  .lp-rv-form-field textarea { font-size: 16px; }
 }
