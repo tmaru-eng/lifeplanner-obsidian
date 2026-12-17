@@ -1,7 +1,14 @@
 // 目標の親子ツリーを組み立てる純粋関数（目標タブの「階層」表示用）。
 import { GOAL_KINDS } from "./cycle_logic";
 
-export type TreeGoal = { name: string; kind: string; parent: string; due: string };
+export type TreeGoal = {
+  name: string;
+  kind: string;
+  parent: string;
+  due: string;
+  /** 手で決めた並び順（frontmatter の order）。無ければ null か undefined */
+  order?: number | null;
+};
 
 export type GoalTreeNode<T extends TreeGoal> = {
   goal: T;
@@ -18,10 +25,17 @@ export function kindLevel(kind: string): number {
   return index >= 0 ? index + 1 : GOAL_KINDS.length + 1;
 }
 
-/** 種類の階層順 → 期限が近い順（期限なしは後ろ） → 名前順。 */
+function orderKey(goal: TreeGoal): number {
+  return typeof goal.order === "number" && Number.isFinite(goal.order) ? goal.order : Number.POSITIVE_INFINITY;
+}
+
+/** 種類の階層順 → 手で決めた順（order。無いものは後ろ） → 期限が近い順（期限なしは後ろ） → 名前順。 */
 export function compareGoals(a: TreeGoal, b: TreeGoal): number {
+  const ao = orderKey(a);
+  const bo = orderKey(b);
   return (
     kindLevel(a.kind) - kindLevel(b.kind) ||
+    (ao === bo ? 0 : ao < bo ? -1 : 1) ||
     String(a.due || "9999").localeCompare(String(b.due || "9999")) ||
     a.name.localeCompare(b.name, "ja")
   );
@@ -105,4 +119,62 @@ export function descendantNames<T extends TreeGoal>(goals: T[], name: string): S
     }
   }
   return out;
+}
+
+/** 木の上での親（親が見つからない・自分自身なら ""＝いちばん上）。 */
+export function treeParent<T extends TreeGoal>(goals: T[], goal: T): string {
+  if (!goal.parent || goal.parent === goal.name) {
+    return "";
+  }
+  return goals.some((g) => g.name === goal.parent) ? goal.parent : "";
+}
+
+/** 同じ親の下にある同じ種類の目標（自分を含む）を、木に出る順で。 */
+export function siblingGoals<T extends TreeGoal>(goals: T[], goal: T): T[] {
+  const parent = treeParent(goals, goal);
+  return goals.filter((g) => g.kind === goal.kind && treeParent(goals, g) === parent).sort(compareGoals);
+}
+
+export type OrderChange = { name: string; order: number };
+
+/** 並べた名前の順に order を 10, 20, 30… と振り、変わるものだけ返す。 */
+function renumber<T extends TreeGoal>(list: T[]): OrderChange[] {
+  return list
+    .map((g, i) => ({ goal: g, order: (i + 1) * 10 }))
+    .filter(({ goal, order }) => goal.order !== order)
+    .map(({ goal, order }) => ({ name: goal.name, order }));
+}
+
+/**
+ * moving を target（同じ種類）の前か後ろへ置くときの order の書き換え。
+ * target の親が moving の親と違えば、moving は target と同じ親へ移る前提で数える。
+ */
+export function placeBesidePlan<T extends TreeGoal>(
+  goals: T[],
+  moving: T,
+  target: T,
+  half: "before" | "after"
+): OrderChange[] {
+  const parent = treeParent(goals, target);
+  const list = goals
+    .filter((g) => g.name !== moving.name && g.kind === target.kind && treeParent(goals, g) === parent)
+    .sort(compareGoals);
+  const at = list.findIndex((g) => g.name === target.name);
+  if (at < 0) {
+    return [];
+  }
+  list.splice(half === "before" ? at : at + 1, 0, moving);
+  return renumber(list);
+}
+
+/** 同じ親・同じ種類の中で1つ上（-1）か下（+1）へ。端なら null。 */
+export function moveStepPlan<T extends TreeGoal>(goals: T[], goal: T, step: -1 | 1): OrderChange[] | null {
+  const list = siblingGoals(goals, goal);
+  const at = list.findIndex((g) => g.name === goal.name);
+  const to = at + step;
+  if (at < 0 || to < 0 || to >= list.length) {
+    return null;
+  }
+  [list[at], list[to]] = [list[to], list[at]];
+  return renumber(list);
 }

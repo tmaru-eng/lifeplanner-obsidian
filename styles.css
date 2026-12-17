@@ -2994,6 +2994,10 @@ body.lp-is-dragging { user-select: none; -webkit-user-select: none; cursor: grab
   outline: 2px solid var(--interactive-accent);
   outline-offset: 1px;
 }
+/* 同じ種類の目標の上では、枠ではなく「ここに入る」線を出す（上半分＝前、下半分＝後ろ） */
+.lp-cycle-tree-row.is-reorder.is-drop-target { outline: none; }
+.lp-cycle-tree-row.is-reorder.is-drop-before { box-shadow: 0 -3px 0 var(--interactive-accent); }
+.lp-cycle-tree-row.is-reorder.is-drop-after { box-shadow: 0 3px 0 var(--interactive-accent); }
 .lp-cycle-fd-row.is-drop-before { box-shadow: 0 -2px 0 var(--interactive-accent); }
 .lp-cycle-fd-row.is-drop-after { box-shadow: 0 2px 0 var(--interactive-accent); }
 .lp-cycle-tree-root {
