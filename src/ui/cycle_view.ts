@@ -1314,6 +1314,7 @@ export class CycleView extends ItemView {
     if (!(file instanceof TFile)) {
       const next = fn("");
       if (next === null) return false;
+      await this.service.ensureFolder(path);
       await this.app.vault.create(path, next);
       return true;
     }
@@ -3061,7 +3062,10 @@ export class CycleView extends ItemView {
       } else {
         const next = fn("");
         if (next === null) ok = false;
-        else await this.app.vault.create(path, next);
+        else {
+          await this.service.ensureFolder(path);
+          await this.app.vault.create(path, next);
+        }
       }
       if (!ok) new Notice("行がほかで変わっていて保存できませんでした。入力は残してあります");
       await this.afterWrite();
