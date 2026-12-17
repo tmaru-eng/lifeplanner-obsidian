@@ -61,6 +61,7 @@ import {
   readPoolTasks,
   removePoolTask,
   renamePoolTask,
+  selectBoardTasks,
   setPoolTaskStatus,
   splitDailyTask,
 } from "../services/task_pool";
@@ -472,16 +473,11 @@ export class CycleView extends ItemView {
     const settings = this.plugin.settings;
     const all = await this.collectPool();
     const week = isoWeek(new Date());
-    const filter = settings.taskBoardFilter;
-    const shown = all.filter((t) =>
-      filter === ""
-        ? true
-        : filter === "__week__"
-          ? t.goal?.kind === "小目標" && t.goal.week === week
-          : filter === "__none__"
-            ? t.goal === null
-            : t.goal?.name === filter
-    );
+    const { filter, shown, goalNames } = selectBoardTasks(all, settings.taskBoardFilter, week);
+    if (filter !== settings.taskBoardFilter) {
+      settings.taskBoardFilter = filter;
+      await this.plugin.saveSettings().catch(() => new Notice("絞り込みの解除を保存できませんでした"));
+    }
 
     // 足す・絞り込む
     const tools = parent.createDiv({ cls: "lp-cycle-card lp-board-tools" });
@@ -516,11 +512,10 @@ export class CycleView extends ItemView {
     fsel.createEl("option", { value: "", text: "すべて" });
     fsel.createEl("option", { value: "__week__", text: "今週の小目標" });
     fsel.createEl("option", { value: "__none__", text: "目標なし" });
-    Array.from(new Set(all.map((t) => t.goal?.name).filter((n): n is string => !!n)))
+    Array.from(goalNames)
       .sort((a, b) => a.localeCompare(b, "ja"))
       .forEach((n) => fsel.createEl("option", { value: n, text: n }));
     fsel.value = filter;
-    if (fsel.value !== filter) fsel.value = "";
     fsel.onchange = async () => {
       settings.taskBoardFilter = fsel.value;
       await this.plugin.saveSettings();
@@ -856,14 +851,25 @@ export class CycleView extends ItemView {
         await this.afterWrite();
       };
     }
-    const remove = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "消す", title: "消す" } });
-    setIcon(remove, "x");
-    remove.onclick = async () => {
-      if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
-        return;
-      }
-      await this.service.removeTask(daily.file as TFile, task);
-      await this.afterWrite();
+    // 消すは「…」の中へ（明日へと隣どうしで押し間違えないように。#42）
+    const more = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "ほかの操作", title: "ほかの操作" } });
+    setIcon(more, "more-horizontal");
+    more.onclick = (event) => {
+      const menu = new Menu();
+      menu.addItem((m) =>
+        m
+          .setTitle("消す")
+          .setIcon("trash-2")
+          .setWarning(true)
+          .onClick(async () => {
+            if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
+              return;
+            }
+            await this.service.removeTask(daily.file as TFile, task);
+            await this.afterWrite();
+          })
+      );
+      menu.showAtMouseEvent(event);
     };
   }
 
@@ -1002,6 +1008,7 @@ export class CycleView extends ItemView {
     if (!(file instanceof TFile)) {
       const next = fn("");
       if (next === null) return false;
+      await this.service.ensureFolder(path);
       await this.app.vault.create(path, next);
       return true;
     }
@@ -1065,8 +1072,18 @@ export class CycleView extends ItemView {
         const ok = row.createEl("button", { text: "入れる", cls: "mod-cta" });
         const submit = async () => {
           const text = input.value.trim();
-          if (!text) return;
-          await view.editInbox((c) => addInboxLine(c, text));
+          if (!text || ok.disabled) return;
+          ok.disabled = true;
+          input.readOnly = true;
+          try {
+            await view.editInbox((c) => addInboxLine(c, text));
+          } catch {
+            ok.disabled = false;
+            input.readOnly = false;
+            new Notice("Inbox に保存できませんでした。保存先を確認してください。入力は残してあります");
+            input.focus();
+            return;
+          }
           new Notice("Inbox に入れました");
           this.close();
           await view.afterWrite();

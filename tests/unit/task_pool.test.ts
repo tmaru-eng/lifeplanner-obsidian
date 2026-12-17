@@ -6,6 +6,7 @@ import {
   readPoolTasks,
   removePoolTask,
   renamePoolTask,
+  selectBoardTasks,
   setPoolTaskStatus,
   splitDailyTask,
 } from "../../src/services/task_pool";
@@ -29,6 +30,31 @@ const DOC = `# 目標
 
 - メモ
 `;
+
+test("かんばん：絞り込んだ目標の最後の1件を消すと、残ったタスクが全部見える", () => {
+  const a = { goal: { name: "A", kind: "大目標", week: "" } };
+  const b = { goal: { name: "B", kind: "小目標", week: "2026-W51" } };
+  const free = { goal: null };
+  const before = selectBoardTasks([a, b, free], "A", "2026-W51");
+  assert.equal(before.filter, "A");
+  assert.deepEqual(before.shown, [a]);
+  const after = selectBoardTasks([b, free], before.filter, "2026-W51");
+  assert.equal(after.filter, "");
+  assert.deepEqual([...after.goalNames], ["B"]);
+  assert.deepEqual(after.shown, [b, free]);
+  assert.deepEqual(selectBoardTasks([b, free], after.filter, "2026-W51").shown, [b, free]);
+});
+
+test("かんばん：今週・目標なしは0件でも絞り込みを保つ", () => {
+  const task = { goal: { name: "B", kind: "小目標", week: "2026-W51" } };
+  for (const saved of ["__week__", "__none__"]) {
+    const result = selectBoardTasks([task], saved, "2026-W52");
+    assert.equal(result.filter, saved);
+    assert.deepEqual(result.shown, []);
+  }
+  assert.deepEqual(selectBoardTasks([task], "__week__", "2026-W51").shown, [task]);
+  assert.deepEqual(selectBoardTasks([task, { goal: null }], "__none__", "2026-W51").shown, [{ goal: null }]);
+});
 
 test("印で状態を読む・節の外は読まない", () => {
   const t = readPoolTasks(DOC, H);

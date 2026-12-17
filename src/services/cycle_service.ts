@@ -412,7 +412,8 @@ export class CycleService {
     return { file, content: await this.app.vault.cachedRead(file) };
   }
 
-  private async ensureFolder(path: string): Promise<void> {
+  /** ファイルを書き込む直前に、親フォルダを上から順にそろえる。 */
+  async ensureFolder(path: string): Promise<void> {
     const parts = path.split("/").slice(0, -1);
     let current = "";
     for (const part of parts) {
