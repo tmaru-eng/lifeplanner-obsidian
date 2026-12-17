@@ -298,6 +298,44 @@ export function uniqueStats(tasks: CycleTask[]): DayStats {
   return { planned, done, rate: planned > 0 ? Math.round((done / planned) * 100) : null };
 }
 
+/** 文からリンクの飾りを外す（`（[[小目標]]）` は消し、`[[名前|別名]]` は別名にする） */
+export function plainTaskText(text: string): string {
+  return text
+    .replace(/[（(]\s*\[\[[^\]]+\]\]\s*[）)]/g, "")
+    .replace(/\[\[([^\]|#]+)(?:[#|]([^\]]*))?\]\]/g, (_m, target: string, alias?: string) => alias || linkName(target))
+    .trim();
+}
+
+/** 小目標そのものを日に割り振るときの行の文（`小目標名（[[小目標名]]）`） */
+export function goalDayText(name: string): string {
+  return `${name}（[[${name}]]）`;
+}
+
+/** 小目標そのものの行か（文が小目標名だけで、その小目標へのリンクがある） */
+export function isGoalDayTask(task: CycleTask, name: string): boolean {
+  return task.section !== "other" && task.links.includes(name) && plainTaskText(task.text) === name;
+}
+
+export type GoalDayState = "none" | "open" | "done" | "moved";
+
+/** その日の小目標の行の状態（済み＞予定＞明日へ回した＞なし） */
+export function goalDayState(tasks: CycleTask[], name: string): GoalDayState {
+  const mine = tasks.filter((t) => isGoalDayTask(t, name));
+  if (mine.some((t) => t.done)) return "done";
+  if (mine.some((t) => !t.moved)) return "open";
+  if (mine.length > 0) return "moved";
+  return "none";
+}
+
+/** 小目標の行のうち、まだ済んでいない（明日へでもない）ものを1つ消す。無ければ null（済みは消さない） */
+export function removeOpenGoalLine(content: string, name: string): string | null {
+  const target = parseTasks(content).find((t) => isGoalDayTask(t, name) && !t.done && !t.moved);
+  if (!target) return null;
+  const lines = content.split("\n");
+  lines.splice(target.line, 1);
+  return lines.join("\n");
+}
+
 /** 同じ文のまだ済んでいないタスク（明日へ送ったもの・済みは除く）が今日のタスク・持ち越しにあるか */
 export function hasOpenTask(content: string, text: string): boolean {
   return parseTasks(content).some((t) => !t.moved && !t.done && t.text === text.trim());
