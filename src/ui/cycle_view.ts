@@ -990,6 +990,7 @@ export class CycleView extends ItemView {
     if (!(file instanceof TFile)) {
       const next = fn("");
       if (next === null) return false;
+      await this.service.ensureFolder(path);
       await this.app.vault.create(path, next);
       return true;
     }
@@ -1053,8 +1054,18 @@ export class CycleView extends ItemView {
         const ok = row.createEl("button", { text: "入れる", cls: "mod-cta" });
         const submit = async () => {
           const text = input.value.trim();
-          if (!text) return;
-          await view.editInbox((c) => addInboxLine(c, text));
+          if (!text || ok.disabled) return;
+          ok.disabled = true;
+          input.readOnly = true;
+          try {
+            await view.editInbox((c) => addInboxLine(c, text));
+          } catch {
+            ok.disabled = false;
+            input.readOnly = false;
+            new Notice("Inbox に保存できませんでした。保存先を確認してください。入力は残してあります");
+            input.focus();
+            return;
+          }
           new Notice("Inbox に入れました");
           this.close();
           await view.afterWrite();
