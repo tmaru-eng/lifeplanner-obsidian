@@ -3063,7 +3063,7 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
 }
 .lp-goal-editor-foot {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
 }
 /* 入力欄の高さ・幅をそろえる（iOS の日付欄は中央寄せ・独自の幅になるので揃え直す） */
@@ -3105,7 +3105,6 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   .lp-goal-editor-field textarea { font-size: 16px; }
   .lp-goal-editor-field input.lp-goal-editor-name { font-size: 18px; }
   .lp-goal-editor-foot button { min-height: 44px; padding: 0 20px; }
-  .lp-goal-editor-foot .lp-cycle-link { padding: 12px 0; }
 }
 body.is-phone .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
 

@@ -306,13 +306,6 @@ export class GoalEditorModal extends Modal {
     this.texts = () => fields.map((x) => `## ${x.title}\n${x.body}`).join("\n\n");
 
     const foot = contentEl.createDiv({ cls: "lp-goal-editor-foot" });
-    const open = foot.createEl("a", { cls: "lp-cycle-link", text: "md で開く" });
-    open.onclick = async () => {
-      if (await this.flushSafely()) {
-        this.close();
-        await this.app.workspace.getLeaf("tab").openFile(file);
-      }
-    };
     const done = foot.createEl("button", { text: "閉じる", cls: "mod-cta" });
     // 保存できてから閉じる。できなければ開いたままにする
     done.onclick = async () => {
