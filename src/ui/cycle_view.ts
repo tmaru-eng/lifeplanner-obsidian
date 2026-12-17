@@ -366,7 +366,7 @@ export class CycleView extends ItemView {
 
   /**
    * 目標の名前をタップしたとき：目標タブと同じ編集画面を開く（md の生の画面へ飛ばさない。
-   * md は編集画面の「md で開く」から）。目標でないリンクは md を開く。
+   * md は目標タブの ⋯ メニューの「md を開く」から）。目標でないリンクは md を開く。
    */
   private openGoal(name: string): void {
     const all = this.service.listGoals();
