@@ -7,6 +7,8 @@ import {
   dailyTemplate,
   extractCandidates,
   markMovedLine,
+  removeCarriedTask,
+  unmarkMovedLine,
   parseDateKey,
   removeTaskLine,
   toDateKey,
@@ -342,6 +344,26 @@ export class CycleService {
     }
     await this.addCarried(toDateKey(addDays(day, 1)), task.text);
     return this.edit(file, (content) => markMovedLine(content, task.line, task.text));
+  }
+
+  /**
+   * 「明日へ」を取り消す。翌日の持ち越しが済み・明日へになっていたら "blocked"（何も変えない）。
+   * 先に元の行を [ ] に戻し、そのあと翌日の持ち越しから外す（途中で止まってもタスクは消えない）。
+   */
+  async undoMoveToNextDay(file: TFile, dateKey: string, task: CycleTask): Promise<"ok" | "blocked" | "failed"> {
+    const day = parseDateKey(dateKey);
+    if (!day) return "failed";
+    const nextKey = toDateKey(addDays(day, 1));
+    const next = await this.readDaily(nextKey);
+    if (next.file && removeCarriedTask(next.content, task.text).result === "blocked") return "blocked";
+    if (!(await this.edit(file, (content) => unmarkMovedLine(content, task.line, task.text)))) return "failed";
+    const nextFile = this.app.vault.getAbstractFileByPath(this.path("daily", nextKey));
+    if (nextFile instanceof TFile) {
+      await queued(nextFile.path, () =>
+        this.app.vault.process(nextFile, (content) => removeCarriedTask(content, task.text).content)
+      );
+    }
+    return "ok";
   }
 
   private async addCarried(dateKey: string, text: string): Promise<void> {
