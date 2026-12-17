@@ -3988,3 +3988,25 @@ button.lp-habit-del { width: 44px; height: 44px; }
 button.lp-role-toggle { height: auto; min-height: 44px; padding: 0 14px; }
 button.lp-role-pill { position: relative; overflow: visible; min-width: 44px; }
 button.lp-role-pill::after { content: ""; position: absolute; left: 0; right: 0; top: -10px; bottom: -10px; }
+
+/* ===== 小目標をこなす日（今週タブの小目標カード、2026-12-17） ===== */
+.lp-goal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 8px 0 4px; }
+.lp-goal-days.is-busy { opacity: 0.6; pointer-events: none; }
+button.lp-goal-day {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  min-width: 0; height: 48px; padding: 0; border-radius: 10px; box-shadow: none;
+  border: 1px solid var(--background-modifier-border); background: var(--background-primary);
+}
+.lp-goal-day-name { font-size: 0.8em; line-height: 1.2; }
+.lp-goal-day-mark { font-size: 0.8em; line-height: 1.2; min-height: 1.2em; }
+button.lp-goal-day.is-today { border: 2px solid var(--interactive-accent); }
+button.lp-goal-day.is-open { background: var(--interactive-accent); color: var(--text-on-accent); }
+button.lp-goal-day.is-done { background: var(--background-modifier-success, var(--background-secondary)); color: var(--text-normal); }
+button.lp-goal-day.is-moved { color: var(--text-faint); }
+button.lp-goal-day.is-past.is-none { color: var(--text-faint); background: var(--background-secondary); }
+.lp-goal-chips { margin-bottom: 6px; }
+.lp-cycle-chip.is-goal { border-style: solid; border-color: var(--interactive-accent); min-height: 44px; }
+.lp-cycle-goal-mark {
+  margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.7em;
+  border: 1px solid var(--interactive-accent); color: var(--text-accent); vertical-align: middle;
+}

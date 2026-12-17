@@ -23,6 +23,8 @@ import {
   writeSection,
   safeFileName,
   toggleTaskLine,
+  goalDayText,
+  removeOpenGoalLine,
 } from "./cycle_logic";
 
 export type GoalRecord = {
@@ -377,6 +379,18 @@ export class CycleService {
       await this.ensureFolder(path);
       await this.app.vault.create(path, appendCarriedTask(dailyTemplate(dateKey), text));
     });
+  }
+
+  /** 小目標そのものをその日の「今日のタスク」に割り振る。もうあれば false */
+  async assignGoalToDay(dateKey: string, name: string): Promise<boolean> {
+    return this.addTask(dateKey, goalDayText(name));
+  }
+
+  /** その日の小目標の行（済んでいないもの）を外す。無ければ・ファイルが無ければ false */
+  async unassignGoalFromDay(dateKey: string, name: string): Promise<boolean> {
+    const file = this.app.vault.getAbstractFileByPath(this.path("daily", dateKey));
+    if (!(file instanceof TFile)) return false;
+    return this.edit(file, (content) => removeOpenGoalLine(content, name));
   }
 
   /** 今日のタスクに足す。同じ文（明日へ以外）がもうあれば足さずに false（#41） */

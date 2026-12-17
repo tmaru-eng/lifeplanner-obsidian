@@ -18,6 +18,8 @@ import {
   toDateKey,
   weekDays,
   weekOfMonth,
+  goalDayState,
+  isGoalDayTask,
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import {
@@ -780,7 +782,7 @@ export class CycleView extends ItemView {
       const list = card.createDiv({ cls: "lp-cycle-tasks" });
       tasks.forEach((task) => this.taskRow(list, daily, task));
       if (key === "today") {
-        this.renderAddTask(card, dateKey, subGoals, usedThisWeek);
+        this.renderAddTask(card, dateKey, subGoals, usedThisWeek, daily.tasks);
       }
     });
 
@@ -851,7 +853,13 @@ export class CycleView extends ItemView {
     } else if (carriedOver) {
       text.createSpan({ cls: "lp-cycle-muted", text: " 翌日へ持ち越し済み" });
     }
-    task.links.forEach((link) => this.goalPill(text, link));
+    // 小目標そのものの行（文＝小目標名）は名前を二重に出さず、印だけ付ける
+    const goalLine = task.links.find((link) => isGoalDayTask(task, link));
+    if (goalLine) {
+      text.createSpan({ cls: "lp-cycle-goal-mark", text: "小目標" });
+    } else {
+      task.links.forEach((link) => this.goalPill(text, link));
+    }
     // 明日へ回したのを押し間違えたとき、その場で戻す（締めた日は夜に写してあるので出さない）
     if (task.moved && daily.file && !daily.settled) {
       const actions = row.createDiv({ cls: "lp-cycle-task-actions" });
@@ -891,6 +899,22 @@ export class CycleView extends ItemView {
     setIcon(more, "more-horizontal");
     more.onclick = (event) => {
       const menu = new Menu();
+      const sub = goalLine ? this.service.listGoals().find((g) => g.name === goalLine && g.kind === "小目標") : undefined;
+      if (goalLine) {
+        menu.addItem((m) => m.setTitle("小目標を開く").setIcon("target").onClick(() => this.openGoal(goalLine)));
+      }
+      if (sub && sub.status === "進行中") {
+        menu.addItem((m) =>
+          m
+            .setTitle("小目標を完了にする")
+            .setIcon("check-circle")
+            .onClick(async () => {
+              await this.service.setGoalFields(sub.file, { status: "完了" });
+              new Notice(`「${sub.name}」を完了にしました（今週タブの「この週に完了した小目標」から戻せます）`);
+              await this.afterWrite();
+            })
+        );
+      }
       menu.addItem((m) =>
         m
           .setTitle("消す")
@@ -908,7 +932,13 @@ export class CycleView extends ItemView {
     };
   }
 
-  private renderAddTask(parent: HTMLElement, dateKey: string, subGoals: GoalRecord[], used: Set<string>): void {
+  private renderAddTask(
+    parent: HTMLElement,
+    dateKey: string,
+    subGoals: GoalRecord[],
+    used: Set<string>,
+    dayTasks: DailyRecord["tasks"]
+  ): void {
     const add = parent.createDiv({ cls: "lp-cycle-add" });
     const row = add.createDiv({ cls: "lp-cycle-add-row" });
     const input = row.createEl("input", {
@@ -959,10 +989,34 @@ export class CycleView extends ItemView {
       }
     };
 
-    // 小目標に書いたタスク案から1タップで足す
     if (subGoals.length === 0) {
       return;
     }
+    // 小目標そのものを1タップでこの日に入れる（タスクを書き起こさなくてよいように。まだ入っていないものだけ）
+    const goalChips = add.createDiv({ cls: "lp-cycle-chips lp-goal-chips" });
+    const freeGoals = subGoals.filter((goal) => goalDayState(dayTasks, goal.name) === "none");
+    if (freeGoals.length > 0) {
+      goalChips.createDiv({ cls: "lp-cycle-chips-label", text: "今週の小目標をこの日に入れる" });
+      freeGoals.forEach((goal) => {
+        const chip = goalChips.createEl("button", { cls: "lp-cycle-chip is-goal", text: `＋ ${goal.name}` });
+        chip.onclick = async () => {
+          if (busy) return;
+          busy = true;
+          add.addClass("is-busy");
+          try {
+            await this.service.assignGoalToDay(dateKey, goal.name);
+          } catch (error) {
+            new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+          } finally {
+            busy = false;
+            this.refocusAdd = false;
+            await this.afterWrite();
+          }
+        };
+      });
+    }
+
+    // 小目標に書いたタスク案から1タップで足す
     const existing = used;
     const chips = add.createDiv({ cls: "lp-cycle-chips" });
     void Promise.all(subGoals.map(async (goal) => ({ goal, items: await this.service.candidates(goal) }))).then(
@@ -1984,11 +2038,11 @@ export class CycleView extends ItemView {
         if (goalsOfRole.length === 0) return;
         grid.createDiv({ cls: "lp-role-heading", text: role || "役割なし" });
         goalsOfRole.forEach((goal) =>
-          this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name)), roles)
+          this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name)), dailies, roles)
         );
       });
     } else {
-      current.forEach((goal) => this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name))));
+      current.forEach((goal) => this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name)), dailies));
     }
 
     // この週に完了にした小目標（押し間違えたときに戻せるように。週の振り返りの材料にもなる）
@@ -2095,7 +2149,13 @@ export class CycleView extends ItemView {
     void this.render();
   }
 
-  private subGoalCard(parent: HTMLElement, goal: GoalRecord, tasks: DailyRecord["tasks"], roles: string[] | null = null): void {
+  private subGoalCard(
+    parent: HTMLElement,
+    goal: GoalRecord,
+    tasks: DailyRecord["tasks"],
+    dailies: DailyRecord[],
+    roles: string[] | null = null
+  ): void {
     const card = parent.createDiv({ cls: "lp-cycle-card lp-cycle-goal lp-cycle-subgoal" });
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     const title = head.createEl("a", { cls: "lp-cycle-card-title lp-cycle-link", text: goal.name });
@@ -2109,13 +2169,13 @@ export class CycleView extends ItemView {
       p.createSpan({ text: "↑ " });
       this.goalPill(p, goal.parent);
     }
-    const stats = uniqueStats(tasks);
-    this.bar(card, stats.done, stats.planned);
-    const allDone = stats.planned > 0 && stats.done === stats.planned;
-    card.createDiv({
-      cls: "lp-cycle-muted",
-      text: stats.planned ? `タスク ${stats.done}/${stats.planned}${allDone ? " ・ ぜんぶ完了" : ""}` : "この週のタスクはまだありません",
-    });
+    this.goalDays(card, goal, dailies);
+    const stats = uniqueStats(tasks.filter((t) => !isGoalDayTask(t, goal.name)));
+    if (stats.planned > 0) {
+      this.bar(card, stats.done, stats.planned);
+      const allDone = stats.done === stats.planned;
+      card.createDiv({ cls: "lp-cycle-muted", text: `タスク ${stats.done}/${stats.planned}${allDone ? " ・ ぜんぶ完了" : ""}` });
+    }
     const actions = card.createDiv({ cls: "lp-cycle-actions" });
     const finish = actions.createEl("button", { text: "完了にする" });
     finish.onclick = async () => {
@@ -2123,6 +2183,73 @@ export class CycleView extends ItemView {
       new Notice(`「${goal.name}」を完了にしました（下の「この週に完了した小目標」から戻せます）`);
       await this.afterWrite();
     };
+  }
+
+  /**
+   * 小目標をこなす日を曜日で選ぶ。押すとその日の「今日のタスク」に `小目標（[[小目標]]）` を足し、
+   * もう一度押すと外す（済み・明日へ回した行は外さない）。今日より前の日には新しく足さない。
+   */
+  private goalDays(card: HTMLElement, goal: GoalRecord, dailies: DailyRecord[]): void {
+    const todayKey = toDateKey(new Date());
+    const row = card.createDiv({ cls: "lp-goal-days", attr: { role: "group", "aria-label": "こなす日" } });
+    let busy = false;
+    const states = dailies.map((d) => goalDayState(d.tasks, goal.name));
+    dailies.forEach((record, i) => {
+      const day = parseDateKey(record.dateKey) ?? new Date();
+      const state = states[i];
+      const past = record.dateKey < todayKey;
+      const b = row.createEl("button", {
+        cls: `lp-goal-day is-${state}${record.dateKey === todayKey ? " is-today" : ""}${past ? " is-past" : ""}`,
+      });
+      b.createSpan({ cls: "lp-goal-day-name", text: WEEKDAY[day.getDay()] });
+      b.createSpan({ cls: "lp-goal-day-mark", text: state === "done" ? "✓" : state === "open" ? "●" : state === "moved" ? "→" : "" });
+      const label = `${day.getMonth() + 1}/${day.getDate()}（${WEEKDAY[day.getDay()]}）`;
+      const what = { none: "まだ", open: "やる日", done: "済み", moved: "明日へ回した" }[state];
+      b.setAttr("aria-label", `${label} ${what}`);
+      b.setAttr("title", `${label} ${what}`);
+      b.setAttr("aria-pressed", String(state === "open" || state === "done"));
+      const locked = state === "done" || state === "moved" || (past && state === "none") || (record.settled && state === "open");
+      if (locked) b.addClass("is-locked");
+      b.onclick = async () => {
+        if (busy) return;
+        if (state === "done") {
+          new Notice(`${label}は済みです（今日タブでチェックを外せます）`);
+          return;
+        }
+        if (state === "moved") {
+          new Notice(`${label}は次の日へ回しました`);
+          return;
+        }
+        if (past && state === "none") {
+          new Notice("過ぎた日には足しません");
+          return;
+        }
+        if (record.settled && state === "open") {
+          new Notice(`${label}は締めた日なので外しません`);
+          return;
+        }
+        busy = true;
+        row.addClass("is-busy");
+        try {
+          if (state === "open") {
+            const ok = await this.service.unassignGoalFromDay(record.dateKey, goal.name);
+            if (!ok) new Notice("外せませんでした。表示を読み直します");
+          } else {
+            await this.service.assignGoalToDay(record.dateKey, goal.name);
+          }
+        } catch (error) {
+          new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          await this.afterWrite();
+        }
+      };
+    });
+    const planned = states.filter((s) => s !== "none").length;
+    const done = states.filter((s) => s === "done").length;
+    card.createDiv({
+      cls: "lp-cycle-muted",
+      text: planned ? `こなす日 ${planned - states.filter((s) => s === "moved").length} 日 ・ 済み ${done} 日` : "曜日を押すと、その日の今日のタスクに入ります",
+    });
   }
 
   private renderAddSubGoal(parent: HTMLElement, goals: GoalRecord[], roles: string[] | null = null): void {
