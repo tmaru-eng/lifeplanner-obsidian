@@ -13,6 +13,23 @@ export type TaskStatus = "pool" | "todo" | "doing" | "done";
 export const GOAL_TASK_HEADING = "1〜2日で終わる単位のタスク";
 export const FREE_TASK_HEADING = "タスク";
 
+/** 表示候補とカードの絞り込みに同じ目標一覧を使う。最後の1件を消したら「すべて」に戻す。 */
+export function selectBoardTasks<T extends { goal: { name: string; kind: string; week: string } | null }>(
+  all: T[],
+  saved: string,
+  week: string
+) {
+  const goalNames = new Set(all.map((t) => t.goal?.name).filter((n): n is string => !!n));
+  const filter = saved === "__week__" || saved === "__none__" || goalNames.has(saved) ? saved : "";
+  const shown = all.filter((t) => {
+    if (filter === "") return true;
+    if (filter === "__week__") return t.goal?.kind === "小目標" && t.goal.week === week;
+    if (filter === "__none__") return t.goal === null;
+    return t.goal?.name === filter;
+  });
+  return { filter, shown, goalNames };
+}
+
 export interface PoolTask {
   raw: string;
   /** 読んだときの行番号（同じ行が2つあっても取り違えないため） */

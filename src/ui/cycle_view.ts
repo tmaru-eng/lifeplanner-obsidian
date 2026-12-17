@@ -49,6 +49,7 @@ import {
   readPoolTasks,
   removePoolTask,
   renamePoolTask,
+  selectBoardTasks,
   setPoolTaskStatus,
   splitDailyTask,
 } from "../services/task_pool";
@@ -460,16 +461,11 @@ export class CycleView extends ItemView {
     const settings = this.plugin.settings;
     const all = await this.collectPool();
     const week = isoWeek(new Date());
-    const filter = settings.taskBoardFilter;
-    const shown = all.filter((t) =>
-      filter === ""
-        ? true
-        : filter === "__week__"
-          ? t.goal?.kind === "小目標" && t.goal.week === week
-          : filter === "__none__"
-            ? t.goal === null
-            : t.goal?.name === filter
-    );
+    const { filter, shown, goalNames } = selectBoardTasks(all, settings.taskBoardFilter, week);
+    if (filter !== settings.taskBoardFilter) {
+      settings.taskBoardFilter = filter;
+      await this.plugin.saveSettings().catch(() => new Notice("絞り込みの解除を保存できませんでした"));
+    }
 
     // 足す・絞り込む
     const tools = parent.createDiv({ cls: "lp-cycle-card lp-board-tools" });
@@ -504,11 +500,10 @@ export class CycleView extends ItemView {
     fsel.createEl("option", { value: "", text: "すべて" });
     fsel.createEl("option", { value: "__week__", text: "今週の小目標" });
     fsel.createEl("option", { value: "__none__", text: "目標なし" });
-    Array.from(new Set(all.map((t) => t.goal?.name).filter((n): n is string => !!n)))
+    Array.from(goalNames)
       .sort((a, b) => a.localeCompare(b, "ja"))
       .forEach((n) => fsel.createEl("option", { value: n, text: n }));
     fsel.value = filter;
-    if (fsel.value !== filter) fsel.value = "";
     fsel.onchange = async () => {
       settings.taskBoardFilter = fsel.value;
       await this.plugin.saveSettings();
