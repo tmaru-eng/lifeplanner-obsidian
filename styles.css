@@ -3066,6 +3066,48 @@ body.lp-is-dragging .lp-cycle-tree-root { display: block; }
   justify-content: space-between;
   align-items: center;
 }
+/* 入力欄の高さ・幅をそろえる（iOS の日付欄は中央寄せ・独自の幅になるので揃え直す） */
+.lp-goal-editor-field input,
+.lp-goal-editor-field select,
+.lp-goal-editor-field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.lp-goal-editor-field input[type="text"],
+.lp-goal-editor-field input[type="date"],
+.lp-goal-editor-field select {
+  height: 40px;
+  min-height: 40px;
+}
+.lp-goal-editor-field input[type="date"] {
+  display: block;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+  line-height: 38px;
+}
+.lp-goal-editor-field input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+.lp-goal-editor-status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+}
+.lp-goal-editor-status button { min-width: 0; padding: 0 4px; }
+@media (max-width: 600px) {
+  .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
+  .lp-goal-editor-status button { height: 40px; }
+  /* 16px 未満だと iOS が入力時に拡大する */
+  .lp-goal-editor-field input,
+  .lp-goal-editor-field select,
+  .lp-goal-editor-field textarea { font-size: 16px; }
+  .lp-goal-editor-field input.lp-goal-editor-name { font-size: 18px; }
+  .lp-goal-editor-foot button { min-height: 44px; padding: 0 20px; }
+  .lp-goal-editor-foot .lp-cycle-link { padding: 12px 0; }
+}
+body.is-phone .lp-goal-editor-grid { grid-template-columns: minmax(0, 1fr); }
 
 /* ===== 目標の表示（2026-12-16 見直し） ===== */
 .lp-cycle-tree-bar {
