@@ -32,6 +32,8 @@ export type GoalRecord = {
   due: string;
   week: string;
   priority: number | null;
+  /** 目標の木で手で決めた並び順（同じ親・同じ種類の中）。無ければ null */
+  order: number | null;
   /** 役割（設定で使うときだけ） */
   role: string;
 };
@@ -108,6 +110,7 @@ export class CycleService {
       .map((file) => {
         const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
         const priority = Number(fm.priority);
+        const order = Number(fm.order);
         return {
           file,
           name: file.basename,
@@ -118,6 +121,7 @@ export class CycleService {
           due: fm.due ? String(fm.due) : "",
           week: fm.week ? String(fm.week) : "",
           priority: Number.isFinite(priority) && fm.priority !== null && fm.priority !== "" ? priority : null,
+          order: Number.isFinite(order) && fm.order !== null && fm.order !== "" && fm.order !== undefined ? order : null,
           role: fm.role ? String(fm.role) : "",
         };
       })

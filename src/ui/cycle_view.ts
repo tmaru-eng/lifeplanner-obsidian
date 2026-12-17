@@ -20,7 +20,19 @@ import {
   weekOfMonth,
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
-import { GoalTreeNode, buildGoalTree, childKinds, descendantNames, filterGoalTree, kindLevel } from "../services/goal_tree";
+import {
+  GoalTreeNode,
+  OrderChange,
+  buildGoalTree,
+  childKinds,
+  compareGoals,
+  descendantNames,
+  filterGoalTree,
+  kindLevel,
+  moveStepPlan,
+  placeBesidePlan,
+  treeParent,
+} from "../services/goal_tree";
 import { enableTapToBlur } from "./interaction";
 import { makeDraggable } from "./drag";
 import { GoalEditorModal } from "./goal_editor";
@@ -2116,13 +2128,8 @@ export class CycleView extends ItemView {
       .filter((g) =>
         this.kindFilter === "__all__" ? true : this.kindFilter ? g.kind === this.kindFilter : g.kind !== "小目標"
       )
-      // 上位の種類から並べ、同じ種類は期限が近い順・名前順
-      .sort(
-        (a, b) =>
-          goalLevel(a.kind) - goalLevel(b.kind) ||
-          String(a.due || "9999").localeCompare(String(b.due || "9999")) ||
-          a.name.localeCompare(b.name, "ja")
-      );
+      // 上位の種類から並べ、同じ種類は手で決めた順・期限が近い順・名前順（階層と同じ）
+      .sort(compareGoals);
     const childCount = (name: string) =>
       all.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.parent === name).length;
     const matches = (g: GoalRecord) =>
@@ -2339,25 +2346,53 @@ export class CycleView extends ItemView {
       const grip = head.createSpan();
       setIcon(grip, "grip-vertical");
       const blocked = descendantNames(all, goal.name);
+      // 同じ種類の目標に落とすと、その前か後ろへ並べ替える（親が違えばその親へ移る）。
+      // 上の種類の目標に落とすと、その下へ付け替える。「親なし」の枠ならいちばん上へ
       makeDraggable({
         handle: grip,
         source: row,
         dropSelector: ".lp-cycle-tree-row[data-goal], .lp-cycle-tree-root",
         canDrop: (target) => {
           const name = target.dataset.goal ?? "";
+          target.removeClass("is-reorder");
           if (name === "") {
             return Boolean(goal.parent);
           }
           const t = byName.get(name);
-          return Boolean(t) && !blocked.has(name) && name !== goal.parent && kindLevel(t!.kind) < kindLevel(goal.kind);
+          if (!t || blocked.has(name)) {
+            return false;
+          }
+          if (t.kind === goal.kind) {
+            // 自分の子孫の下へは移れない
+            const p = treeParent(all, t);
+            if (p && blocked.has(p)) {
+              return false;
+            }
+            target.addClass("is-reorder");
+            return true;
+          }
+          return name !== goal.parent && kindLevel(t.kind) < kindLevel(goal.kind);
         },
-        onDrop: async ({ target }) => {
+        onDrop: async ({ target, half }) => {
           if (!target) {
             return;
           }
           const name = target.dataset.goal ?? "";
-          await this.service.setGoalFields(goal.file, { parent: name ? `[[${name}]]` : null });
-          let cur = name;
+          const t = name ? byName.get(name) : undefined;
+          let newParent: string;
+          if (t && t.kind === goal.kind) {
+            newParent = treeParent(all, t);
+            if (newParent !== treeParent(all, goal)) {
+              await this.service.setGoalFields(goal.file, { parent: newParent ? `[[${newParent}]]` : null });
+            }
+            await this.writeOrders(all, placeBesidePlan(all, goal, t, half));
+            new Notice(`「${goal.name}」を「${name}」の${half === "before" ? "前" : "後ろ"}へ`);
+          } else {
+            newParent = name;
+            await this.service.setGoalFields(goal.file, { parent: name ? `[[${name}]]` : null });
+            new Notice(name ? `「${goal.name}」を「${name}」の下へ` : `「${goal.name}」を親なしに`);
+          }
+          let cur = newParent;
           const seen = new Set<string>();
           while (cur && !seen.has(cur)) {
             seen.add(cur);
@@ -2366,10 +2401,9 @@ export class CycleView extends ItemView {
           }
           this.focusGoal = goal.name;
           // 絞っている目標の外へ動かしたら、絞り込みを外す（動かした目標が見えなくならないように）
-          if (this.goalRoot && name !== this.goalRoot && !descendantNames(all, this.goalRoot).has(name)) {
+          if (this.goalRoot && newParent !== this.goalRoot && !descendantNames(all, this.goalRoot).has(newParent)) {
             this.goalRoot = null;
           }
-          new Notice(name ? `「${goal.name}」を「${name}」の下へ` : `「${goal.name}」を親なしに`);
           await this.afterWrite();
         },
       });
@@ -2516,9 +2550,40 @@ export class CycleView extends ItemView {
           .onClick(() => void this.copyPrompt(`「${goal.name}」をブレイクダウンしよう`))
       );
     }
+    // 同じ親・同じ種類の中で1つ上・下へ（指でのドラッグが難しいとき用）
+    for (const [step, title, icon] of [
+      [-1, "上へ", "arrow-up"],
+      [1, "下へ", "arrow-down"],
+    ] as const) {
+      // 並びが見えるのは階層表示なので、そこでだけ出す
+      const plan = this.plugin.settings.goalsView === "tree" ? moveStepPlan(all, goal, step) : null;
+      if (plan) {
+        menu.addItem((item) =>
+          item
+            .setTitle(title)
+            .setIcon(icon)
+            .onClick(async () => {
+              await this.writeOrders(all, plan);
+              this.focusGoal = goal.name;
+              await this.afterWrite();
+            })
+        );
+      }
+    }
     menu.addItem((item) => item.setTitle("親を変える").setIcon("git-fork").onClick(() => this.changeParent(goal, all)));
     menu.addItem((item) => item.setTitle("md を開く").setIcon("file-text").onClick(() => void this.openFile(goal.file)));
     menu.showAtMouseEvent(event);
+  }
+
+  /** 並べ替えの order を md へ書く。 */
+  private async writeOrders(all: GoalRecord[], changes: OrderChange[]): Promise<void> {
+    const byName = new Map(all.map((g) => [g.name, g]));
+    for (const change of changes) {
+      const goal = byName.get(change.name);
+      if (goal) {
+        await this.service.setGoalFields(goal.file, { order: change.order });
+      }
+    }
   }
 
   /** Claude Code / Codex に貼る頼み方をコピーする。 */
