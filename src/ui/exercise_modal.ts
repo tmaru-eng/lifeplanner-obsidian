@@ -164,17 +164,6 @@ export class ExerciseModal extends Modal {
     const head = top.createDiv({ cls: "lp-ex-head" });
     head.createEl("h3", { text: "演習" });
     this.status = head.createSpan({ cls: "lp-ex-status" });
-    const ai = head.createEl("button", { text: "AI と一緒にやる" });
-    ai.onclick = async () => {
-      const prompt = `「${def.title}」の演習を一緒にやろう`;
-      try {
-        await navigator.clipboard.writeText(prompt);
-        new Notice(`「${prompt}」をコピーしました。Claude Code か Codex に貼ってください`, 6000);
-      } catch {
-        new Notice(`Claude Code か Codex に「${prompt}」と話しかけてください`, 8000);
-      }
-    };
-
     const tabs = top.createDiv({ cls: "lp-ex-tabs" });
     EXERCISES.forEach((e) => {
       const n = filledCount(e, sections.get(e.title) ?? "");

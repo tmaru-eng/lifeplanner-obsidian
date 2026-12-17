@@ -1,4 +1,5 @@
 import { renameHeading } from "./goal_doc";
+import { findWeekEntry, upsertWeekReview, type ReviewPart } from "./review_doc";
 import { App, TFile, TFolder, normalizePath } from "obsidian";
 import {
   CycleTask,
@@ -227,18 +228,6 @@ export class CycleService {
     return content.includes(`（${week}）`) || content.includes(`(${week})`);
   }
 
-  /** 直近の振り返りの try（最後の節）。 */
-  lastTry(content: string): string {
-    const parts = content.split(/^##\s+/m);
-    const last = parts[parts.length - 1] ?? "";
-    const match = /###\s*try\s*\n([\s\S]*?)(?=\n###|$)/i.exec(last);
-    return (match?.[1] ?? "")
-      .split("\n")
-      .map((line) => line.replace(/^\s*[-*]\s*/, "").trim())
-      .filter(Boolean)
-      .join(" / ");
-  }
-
   async createGoal(input: {
     name: string;
     kind: string;
@@ -437,6 +426,36 @@ export class CycleService {
       await this.ensureFolder(path);
       await this.app.vault.create(path, writeSection(dailyTemplate(dateKey), "ひとこと", text));
       return true;
+    });
+  }
+
+  /**
+   * 週の振り返りを月のファイルに書く（無ければ作る）。base は画面を開いたときの中身。
+   * 同じ小見出しが外（Claude Code など）で書き換わっていたら、外の中身を _system/衝突/ に残してから書く。
+   */
+  async writeWeekReview(month: string, slotWeek: number, week: string, parts: ReviewPart[], base: Map<string, string>): Promise<number> {
+    const path = this.path("reviews", month);
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      await this.ensureFolder(path);
+      await this.app.vault.create(path, upsertWeekReview("", month, slotWeek, week, parts));
+      return 0;
+    }
+    const target = file;
+    return queued(target.path, async () => {
+      const before = await this.app.vault.read(target);
+      const now = findWeekEntry(before, week);
+      const conflicts = parts
+        .map((p) => ({ p, cur: now?.parts.find((x) => x.title.toLowerCase() === p.title.toLowerCase())?.body ?? "" }))
+        .filter(({ p, cur }) => cur !== (base.get(p.title) ?? "") && cur !== p.body.trim());
+      if (conflicts.length > 0) {
+        await this.saveConflict(
+          `振り返り-${week}`,
+          `# ${week} の振り返り（外で書き換わっていた中身）\n\n${conflicts.map(({ p, cur }) => `### ${p.title}\n${cur}`).join("\n\n")}\n`
+        );
+      }
+      await this.app.vault.process(target, (current) => upsertWeekReview(current, month, slotWeek, week, parts));
+      return conflicts.length;
     });
   }
 

@@ -71,7 +71,7 @@ import { parseWeeklyShared, serializeWeeklyShared } from "../services/weekly_sha
 import { serializeWeeklyPlan } from "../services/weekly_plan_io";
 import { formatWeekLabel, getMonthKey } from "./weekly_plan_view";
 import { EXERCISES, filledCount, readExerciseSections } from "../services/exercise_doc";
-import { parseReviewDoc, partTone } from "../services/review_doc";
+import { WEEK_REVIEW_PARTS, findWeekEntry, parseReviewDoc, partTone } from "../services/review_doc";
 import { ExerciseModal } from "./exercise_modal";
 import {
   CYCLE_GOALS_VIEW_TYPE,
@@ -142,6 +142,9 @@ export class CycleView extends ItemView {
   private date = new Date();
   private week = isoWeek(new Date());
   private month = monthKey(new Date());
+  /** 振り返りタブで書いている週（null は今週）と、保存前の下書き（週|小見出し → 本文）。 */
+  private reviewWeek: string | null = null;
+  private reviewDraft = new Map<string, string>();
   private kindFilter = "";
   private rendering = false;
   private pending = false;
@@ -1208,7 +1211,7 @@ export class CycleView extends ItemView {
       card.createDiv({ cls: "lp-cycle-muted", text: "空です。思いついたことは上の「＋」から入れられます" });
       return;
     }
-    card.createDiv({ cls: "lp-cycle-muted", text: "新しい順。タップして振り分け（週の1on1で Claude も手伝います）" });
+    card.createDiv({ cls: "lp-cycle-muted", text: "新しい順。タップして振り分け" });
     const list = card.createDiv({ cls: "lp-inbox-list" });
     const LIMIT = 3;
     // 新しく入れたものから見せる（md は古い順のまま）
@@ -2027,7 +2030,7 @@ export class CycleView extends ItemView {
     if (current.length === 0) {
       grid.createDiv({
         cls: "lp-cycle-empty lp-cycle-card",
-        text: "この週の小目標はまだありません。下から追加するか、Claude Code に「目標決めしよう」と話しかけてください。",
+        text: "この週の小目標はまだありません。下の「＋ 小目標を追加」から足せます。",
       });
     }
     if (this.plugin.settings.useRoles && current.length > 0) {
@@ -2310,7 +2313,15 @@ export class CycleView extends ItemView {
     if (!doc.file) {
       return;
     }
-    const tryText = this.service.lastTry(doc.content);
+    // この週より前の、いちばん後ろの節の try（今週の節を「前回」と出さない）
+    const current = isoWeek(monday);
+    const entries = parseReviewDoc(doc.content).filter((e) => !e.week || e.week < current);
+    const prev = entries[entries.length - 1];
+    const tryText = (prev?.parts.find((p) => p.title.trim().toLowerCase() === "try")?.body ?? "")
+      .split("\n")
+      .map((line) => line.replace(/^\s*[-*]\s*/, "").trim())
+      .filter(Boolean)
+      .join(" / ");
     if (!tryText) {
       return;
     }
@@ -2463,8 +2474,6 @@ export class CycleView extends ItemView {
       }
       void this.render();
     };
-    const ask = bar.createEl("button", { text: "AI と目標を決める" });
-    ask.onclick = () => void this.copyPrompt("目標決めしよう");
 
     // 親目標をタップしたら、その目標と下だけに絞る。上のパンくずで戻る
     let shownTree = tree;
@@ -2747,12 +2756,6 @@ export class CycleView extends ItemView {
             void this.render();
           })
       );
-      menu.addItem((item) =>
-        item
-          .setTitle("AI でブレイクダウン")
-          .setIcon("sparkles")
-          .onClick(() => void this.copyPrompt(`「${goal.name}」をブレイクダウンしよう`))
-      );
     }
     // 同じ親・同じ種類の中で1つ上・下へ（指でのドラッグが難しいとき用）
     for (const [step, title, icon] of [
@@ -2787,16 +2790,6 @@ export class CycleView extends ItemView {
       if (goal) {
         await this.service.setGoalFields(goal.file, { order: change.order });
       }
-    }
-  }
-
-  /** Claude Code / Codex に貼る頼み方をコピーする。 */
-  private async copyPrompt(text: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      new Notice(`「${text}」をコピーしました。Claude Code か Codex に貼ってください`, 6000);
-    } catch {
-      new Notice(`Claude Code か Codex に「${text}」と話しかけてください`, 8000);
     }
   }
 
@@ -2941,7 +2934,7 @@ export class CycleView extends ItemView {
     this.header(
       parent,
       `${y}年${m}月の振り返り`,
-      "1on1 は Claude Code に「1on1しよう」と話しかけて始めます",
+      "",
       () => this.moveMonth(-1),
       () => this.moveMonth(1),
       () => {
@@ -2975,32 +2968,8 @@ export class CycleView extends ItemView {
       cell.createDiv({ cls: "lp-cycle-muted", text: `${stats.done}/${stats.planned}${care ? ` ・ ケア${care}日` : ""}` });
     }
 
-    // 振り返りを始める（Claude Code / Codex と話す）
-    const slot = reviewSlot(new Date());
-    const thisReview = await this.service.readMonthDoc("reviews", slot.month);
-    const done1on1 = this.service.hasSectionFor(thisReview.content, isoWeek(new Date()));
-    const call = parent.createDiv({ cls: `lp-cycle-card lp-cycle-1on1${done1on1 ? " is-done" : ""}` });
-    call.createDiv({
-      cls: "lp-cycle-card-title",
-      text: done1on1 ? `今週（${isoWeek(new Date())}）の1on1は記録済み` : `今週（${isoWeek(new Date())}）の1on1はまだです`,
-    });
-    call.createDiv({
-      cls: "lp-cycle-muted",
-      text: "Claude Code か Codex に話しかけると、気持ち → 結果 → KPT の順に1つずつ聞いて md に残します。日曜20時には Claude から声をかけます。",
-    });
-    const starts = call.createDiv({ cls: "lp-rv-starts" });
-    const kinds: Array<[string, string, string]> = [
-      ["週", "1on1しよう", "20〜30分"],
-      ["月", "月の振り返りをしよう", "30〜40分"],
-      ["四半期", "四半期の振り返りをしよう", "40〜60分"],
-      ["年", "年の振り返りをしよう", "60〜90分"],
-    ];
-    kinds.forEach(([label, prompt, time], i) => {
-      const b = starts.createEl("button", { cls: `lp-rv-start${i === 0 && !done1on1 ? " mod-cta" : ""}` });
-      b.createDiv({ cls: "lp-rv-start-label", text: label });
-      b.createDiv({ cls: "lp-rv-start-time", text: time });
-      b.onclick = () => void this.copyPrompt(prompt);
-    });
+    // 週の振り返りを書く（1on1 の結果）
+    await this.renderWeekReviewForm(parent);
 
     // 月・四半期・年の振り返り（あれば）
     const longer: TFile[] = [];
@@ -3082,6 +3051,82 @@ export class CycleView extends ItemView {
         await this.renderMd(box.createDiv({ cls: "lp-rv-part-body" }), text || "（まだありません）", feedback.file);
       }
     }
+  }
+
+  /** 週の振り返り（1on1 の結果）を書く欄。今の振り返りの md と同じ形で書く。 */
+  private async renderWeekReviewForm(parent: HTMLElement): Promise<void> {
+    const thisWeek = isoWeek(new Date());
+    const lastWeek = shiftIsoWeek(thisWeek, -1);
+    const week = this.reviewWeek ?? thisWeek;
+    const monday = mondayOfIsoWeek(week) ?? new Date();
+    const slot = reviewSlot(monday);
+    const doc = await this.service.readMonthDoc("reviews", slot.month);
+    const entry = findWeekEntry(doc.content, week);
+    const base = new Map<string, string>();
+    WEEK_REVIEW_PARTS.forEach((p) => {
+      base.set(p.title, entry?.parts.find((x) => x.title.toLowerCase() === p.title.toLowerCase())?.body ?? "");
+    });
+    const written = WEEK_REVIEW_PARTS.some((p) => base.get(p.title));
+
+    const card = parent.createDiv({ cls: `lp-cycle-card lp-rv-form${written ? " is-done" : ""}` });
+    const head = card.createDiv({ cls: "lp-rv-form-head" });
+    head.createDiv({ cls: "lp-cycle-card-title", text: "週の振り返り" });
+    const seg = head.createDiv({ cls: "lp-cycle-seg" });
+    for (const [w, label] of [
+      [lastWeek, "先週"],
+      [thisWeek, "今週"],
+    ] as const) {
+      const b = seg.createEl("button", { text: label, cls: w === week ? "is-active" : "" });
+      b.onclick = () => {
+        this.reviewWeek = w === thisWeek ? null : w;
+        void this.render();
+      };
+    }
+    card.createDiv({
+      cls: "lp-cycle-muted",
+      text: `${Number(slot.month.slice(5))}月${slot.week}週目（${week}）・${written ? "記録あり。直して保存できます" : "まだ書いていません"}`,
+    });
+
+    const areas: Array<{ title: string; area: HTMLTextAreaElement }> = [];
+    for (const part of WEEK_REVIEW_PARTS) {
+      const key = `${week}|${part.title}`;
+      const box = card.createDiv({ cls: `lp-rv-form-field is-${partTone(part.title)}` });
+      box.createDiv({ cls: "lp-rv-form-label", text: part.label });
+      const area = box.createEl("textarea", { attr: { rows: "2", placeholder: part.hint } });
+      area.value = this.reviewDraft.get(key) ?? base.get(part.title) ?? "";
+      const grow = () => {
+        area.style.height = "auto";
+        area.style.height = `${area.scrollHeight}px`;
+      };
+      window.requestAnimationFrame(grow);
+      area.oninput = () => {
+        this.reviewDraft.set(key, area.value);
+        grow();
+      };
+      areas.push({ title: part.title, area });
+    }
+    const foot = card.createDiv({ cls: "lp-rv-form-foot" });
+    const save = foot.createEl("button", { text: "保存", cls: "mod-cta" });
+    let busy = false;
+    save.onclick = async () => {
+      if (busy) return;
+      busy = true;
+      save.disabled = true;
+      try {
+        const parts = areas.map(({ title, area }) => ({ title, body: area.value }));
+        const conflicts = await this.service.writeWeekReview(slot.month, slot.week, week, parts, base);
+        WEEK_REVIEW_PARTS.forEach((p) => this.reviewDraft.delete(`${week}|${p.title}`));
+        new Notice(
+          conflicts > 0 ? "保存しました。別の場所で書き換わっていた中身は _system/衝突/ に残しました" : "振り返りを保存しました",
+          conflicts > 0 ? 8000 : 3000
+        );
+        void this.render();
+      } catch (error) {
+        new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+        busy = false;
+        save.disabled = false;
+      }
+    };
   }
 
   private async renderMd(el: HTMLElement, text: string, file: TFile | null): Promise<void> {
