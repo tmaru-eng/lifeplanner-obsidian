@@ -844,14 +844,25 @@ export class CycleView extends ItemView {
         await this.afterWrite();
       };
     }
-    const remove = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "消す", title: "消す" } });
-    setIcon(remove, "x");
-    remove.onclick = async () => {
-      if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
-        return;
-      }
-      await this.service.removeTask(daily.file as TFile, task);
-      await this.afterWrite();
+    // 消すは「…」の中へ（明日へと隣どうしで押し間違えないように。#42）
+    const more = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "ほかの操作", title: "ほかの操作" } });
+    setIcon(more, "more-horizontal");
+    more.onclick = (event) => {
+      const menu = new Menu();
+      menu.addItem((m) =>
+        m
+          .setTitle("消す")
+          .setIcon("trash-2")
+          .setWarning(true)
+          .onClick(async () => {
+            if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
+              return;
+            }
+            await this.service.removeTask(daily.file as TFile, task);
+            await this.afterWrite();
+          })
+      );
+      menu.showAtMouseEvent(event);
     };
   }
 
