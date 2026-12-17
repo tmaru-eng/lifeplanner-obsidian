@@ -1797,7 +1797,11 @@ export class CycleView extends ItemView {
     row.createSpan({ cls: "lp-theme-label", text: `${Number(month.slice(5))}月のテーマ` });
     if (this.themeEditing) {
       const input = row.createEl("input", { type: "text", value: this.themeDraft ?? theme, attr: { placeholder: "この月に大事にしたいこと" } });
+      // Enter で保存したあと、描き直しで欄が消えるときの blur でもう一度保存しない
+      let saved = false;
       const save = async () => {
+        if (saved) return;
+        saved = true;
         this.themeEditing = false;
         this.themeDraft = null;
         if (input.value.trim() !== theme) {
@@ -2097,7 +2101,11 @@ export class CycleView extends ItemView {
       roles.forEach((r) => roleSelect?.createEl("option", { value: r, text: r }));
     }
     const button = form.createEl("button", { text: "追加", cls: "mod-cta" });
+    let busy = false;
     button.onclick = async () => {
+      // 二度押しで「同じ名前の目標があります」と出さない
+      if (busy) return;
+      busy = true;
       try {
         const created = await this.service.createGoal({
           name: name.value,
@@ -2109,6 +2117,7 @@ export class CycleView extends ItemView {
         if (roleSelect?.value) await this.service.setGoalFields(created, { role: roleSelect.value });
         await this.afterWrite();
       } catch (error) {
+        busy = false;
         new Notice(error instanceof Error ? error.message : String(error));
       }
     };
@@ -2645,12 +2654,16 @@ export class CycleView extends ItemView {
       this.childDraft = { name: "", kind: "", week: "this" };
       void this.render();
     };
+    // 二度押しで同じ目標をもう一度作ろうとして「同じ名前の目標があります」と出さない
+    let busy = false;
     const submit = async () => {
       const name = input.value.trim();
       if (!name) {
         input.focus();
         return;
       }
+      if (busy) return;
+      busy = true;
       const small = kind.value === "小目標";
       let created: TFile;
       try {
@@ -2665,6 +2678,7 @@ export class CycleView extends ItemView {
           origin: `g-${Date.now()}`,
         });
       } catch (error) {
+        busy = false;
         new Notice(error instanceof Error ? error.message : String(error));
         return;
       }
