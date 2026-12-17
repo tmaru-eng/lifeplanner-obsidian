@@ -358,11 +358,23 @@ export class CycleView extends ItemView {
     const pill = parent.createEl("a", { cls: "lp-cycle-pill", text: name });
     pill.onclick = (event) => {
       event.stopPropagation();
-      const file = this.app.metadataCache.getFirstLinkpathDest(name, "");
-      if (file) {
-        void this.openFile(file);
-      }
+      this.openGoal(name);
     };
+  }
+
+  /**
+   * 目標の名前をタップしたとき：目標タブと同じ編集画面を開く（md の生の画面へ飛ばさない。
+   * md は編集画面の「md で開く」から）。目標でないリンクは md を開く。
+   */
+  private openGoal(name: string): void {
+    const all = this.service.listGoals();
+    const goal = all.find((g) => g.name === name);
+    if (goal) {
+      this.editGoal(goal, all);
+      return;
+    }
+    const file = this.app.metadataCache.getFirstLinkpathDest(name, "");
+    if (file) void this.openFile(file);
   }
 
   /** 土台の md をそのまま開く。無ければ作らない（開いただけで作らない決まり。#39） */
@@ -2047,7 +2059,7 @@ export class CycleView extends ItemView {
     const card = parent.createDiv({ cls: "lp-cycle-card lp-cycle-goal lp-cycle-subgoal" });
     const head = card.createDiv({ cls: "lp-cycle-card-head" });
     const title = head.createEl("a", { cls: "lp-cycle-card-title lp-cycle-link", text: goal.name });
-    title.onclick = () => void this.openFile(goal.file);
+    title.onclick = () => this.openGoal(goal.name);
     if (goal.priority) {
       head.createSpan({ cls: `lp-cycle-prio is-p${goal.priority}`, text: `P${goal.priority}` });
     }
