@@ -368,12 +368,13 @@ export class CycleView extends ItemView {
    */
   private openGoal(name: string): void {
     const all = this.service.listGoals();
-    const goal = all.find((g) => g.name === name);
+    const file = this.app.metadataCache.getFirstLinkpathDest(name, "");
+    // 名前で見つからなくても、リンク先のファイルが目標なら編集画面にする
+    const goal = all.find((g) => g.name === name) ?? (file ? all.find((g) => g.file.path === file.path) : undefined);
     if (goal) {
       this.editGoal(goal, all);
       return;
     }
-    const file = this.app.metadataCache.getFirstLinkpathDest(name, "");
     if (file) void this.openFile(file);
   }
 

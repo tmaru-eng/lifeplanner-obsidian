@@ -121,10 +121,16 @@ export function shiftMonth(key: string, delta: number): string {
 const BOX = /^()- \[( |x|X|>)\] (.*)$/;
 const LINK = /\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g;
 
+/** リンク先をファイル名だけにする（`[[目標/キャリア]]` `[[キャリア.md]]` も `キャリア` として扱う）。目標は1つのフォルダに置くので名前で決まる */
+export function linkName(raw: string): string {
+  const last = raw.trim().split("/").pop() ?? "";
+  return last.replace(/\.md$/i, "").trim();
+}
+
 export function extractLinks(text: string): string[] {
   const links: string[] = [];
   for (const match of text.matchAll(LINK)) {
-    links.push(match[1].trim());
+    links.push(linkName(match[1]));
   }
   return links;
 }
@@ -436,7 +442,7 @@ export function linkTarget(value: unknown): string {
     return "";
   }
   const match = /\[\[([^\]|#]+)/.exec(value);
-  return (match ? match[1] : value).trim();
+  return match ? linkName(match[1]) : value.trim();
 }
 
 /** ファイル名に使えない文字を除く。 */

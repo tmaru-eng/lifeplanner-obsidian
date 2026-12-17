@@ -225,3 +225,13 @@ test("明日へを取り消す：翌日の持ち越しから外す", () => {
   assert.equal(removeCarriedTask("## 持ち越し\n- [>] a\n", "a").result, "blocked");
   assert.equal(removeCarriedTask("## 持ち越し\n- [ ] a\n- [ ] a\n", "a").result, "blocked");
 });
+
+import { extractLinks as links2, linkTarget as target2 } from "../../src/services/cycle_logic";
+
+test("パスつき・.md つきのリンクも目標の名前として読む", () => {
+  assert.equal(target2('"[[目標/キャリア|仕事]]"'), "キャリア");
+  assert.equal(target2("[[50_Projects/LifePlanner/サイクル/目標/キャリア.md]]"), "キャリア");
+  assert.equal(target2("[[キャリア]]"), "キャリア");
+  assert.equal(target2("キャリア"), "キャリア");
+  assert.deepEqual(links2("走る（[[目標/朝ラン]]）と [[読書.md|本]]"), ["朝ラン", "読書"]);
+});
