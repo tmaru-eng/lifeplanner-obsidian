@@ -1972,6 +1972,27 @@ export class CycleView extends ItemView {
       current.forEach((goal) => this.subGoalCard(grid, goal, allTasks.filter((t) => t.links.includes(goal.name))));
     }
 
+    // この週に完了にした小目標（押し間違えたときに戻せるように。週の振り返りの材料にもなる）
+    const finished = goals.filter((g) => g.kind === "小目標" && g.status === "完了" && g.week === this.week);
+    if (finished.length > 0) {
+      const card = parent.createEl("details", { cls: "lp-cycle-card lp-finished-card" });
+      const summary = card.createEl("summary", { cls: "lp-cycle-card-head" });
+      summary.createSpan({ cls: "lp-cycle-card-title", text: "この週に完了した小目標" });
+      summary.createSpan({ cls: "lp-cycle-count", text: `${finished.length} 件` });
+      finished.forEach((goal) => {
+        const row = card.createDiv({ cls: "lp-cycle-row" });
+        const label = row.createDiv({ cls: "lp-cycle-row-label" });
+        label.createSpan({ text: `✓ ${goal.name}` });
+        const actions = row.createDiv({ cls: "lp-cycle-actions" });
+        const back = actions.createEl("button", { text: "進行中に戻す" });
+        back.onclick = async () => {
+          await this.service.setGoalFields(goal.file, { status: "進行中" });
+          new Notice(`「${goal.name}」を進行中に戻しました`);
+          await this.afterWrite();
+        };
+      });
+    }
+
     const prevWeek = shiftIsoWeek(this.week, -1);
     const leftovers = goals.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.week && g.week < this.week);
     if (leftovers.length > 0) {
@@ -2080,7 +2101,7 @@ export class CycleView extends ItemView {
     const finish = actions.createEl("button", { text: "完了にする" });
     finish.onclick = async () => {
       await this.service.setGoalFields(goal.file, { status: "完了" });
-      new Notice(`「${goal.name}」を完了にしました`);
+      new Notice(`「${goal.name}」を完了にしました（下の「この週に完了した小目標」から戻せます）`);
       await this.afterWrite();
     };
   }
