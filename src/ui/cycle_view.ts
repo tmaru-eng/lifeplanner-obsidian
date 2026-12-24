@@ -145,22 +145,23 @@ export class CycleView extends ItemView {
   /** 振り返りタブで書いている週（null は今週）と、保存前の下書き（週|小見出し → 本文）。 */
   private reviewWeek: string | null = null;
   private reviewDraft = new Map<string, string>();
+  /** 下書きを書き始めたときの md の中身（同じ鍵）。保存のとき、外で変わったかをこれと比べる（#77）。 */
+  private reviewBase = new Map<string, string>();
+  /** 最後に確かめた「今日」。アプリに戻ったとき日付が変わっていたら進める（#76）。 */
+  private knownToday = toDateKey(new Date());
+  private lastTouch = Date.now();
   private kindFilter = "";
   private rendering = false;
   private pending = false;
-  private selfWriteUntil = 0;
+  /** 自分の書き込みのあとの描き直しを待っている間（この間の変更は、その描き直しで読む） */
+  private renderQueued = false;
   /**
    * ほかの端末・Claude の変更で描き直す。入力中（文字が入っている欄にいる）なら、
    * 描き直すと入力が消えるので、欄を離れるまで待つ（#38）。
    */
   private refresh = debounce(() => {
-    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
-    const typing =
-      active &&
-      this.bodyEl?.contains(active) &&
-      (active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && (active as HTMLInputElement).type === "text")) &&
-      active.value.trim() !== "";
-    if (typing) {
+    const active = this.typingField();
+    if (active) {
       if (!this.waitingBlur) {
         this.waitingBlur = true;
         // blur が来ないこと（窓が裏にある・欄ごと消えた）もあるので、1秒ごとにも確かめる
@@ -180,6 +181,41 @@ export class CycleView extends ItemView {
     void this.render();
   }, 300, true);
   private waitingBlur = false;
+
+  /** 文字を入れている途中の欄（無ければ null） */
+  private typingField(): HTMLInputElement | HTMLTextAreaElement | null {
+    const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+    if (!active || !this.bodyEl?.contains(active)) return null;
+    const isText = active.tagName === "TEXTAREA" || (active.tagName === "INPUT" && active.type === "text");
+    return isText && active.value.trim() !== "" ? active : null;
+  }
+
+  /**
+   * 日付が変わっていたら「今日」「今週」「今月」を進める（#76）。自分で選んだ別の日・週・月はそのまま。
+   * 使っている最中に画面が飛ばないよう、アプリに戻ったときと、しばらく触っていないときだけ呼ぶ。
+   */
+  private rollToToday(): void {
+    const now = new Date();
+    const key = toDateKey(now);
+    if (!this.bodyEl || key === this.knownToday || this.typingField() || this.editingDoc) return;
+    const before = parseDateKey(this.knownToday) ?? now;
+    if (toDateKey(this.date) === this.knownToday) this.date = now;
+    if (this.week === isoWeek(before)) this.week = isoWeek(now);
+    if (this.month === monthKey(before)) this.month = monthKey(now);
+    // 書きかけの1on1は、書いていた週のまま残す
+    const writing = this.reviewWeek ?? isoWeek(before);
+    const hasDraft = Array.from(this.reviewDraft.keys()).some((k) => k.startsWith(`${writing}|`));
+    this.reviewWeek = hasDraft && writing !== isoWeek(now) ? writing : null;
+    this.knownToday = key;
+    void this.render();
+  }
+
+  /** この画面が読む md か（サイクルのフォルダと、保存フォルダ直下の「LifePlanner - …」。#78） */
+  private isWatched(path: string): boolean {
+    if (this.service.isCyclePath(path)) return true;
+    const dir = this.plugin.settings.storageDir.trim().replace(/^\/+|\/+$/g, "");
+    return path.startsWith(dir ? `${dir}/LifePlanner - ` : "LifePlanner - ");
+  }
   private refocusAdd = false;
   private addDraft = "";
 
@@ -232,10 +268,23 @@ export class CycleView extends ItemView {
     }
     this.bodyEl = view.createEl("div", { cls: "lp-cycle-body" });
     const onChange = (file: TAbstractFile) => {
-      if (this.service.isCyclePath(file.path) && Date.now() > this.selfWriteUntil) {
+      // 土台の編集中は描き直さない（ほかでの変更は保存するときに確かめ、編集を終えると読み直す）
+      if (this.isWatched(file.path) && !this.renderQueued && !this.editingDoc) {
         this.refresh();
       }
     };
+    const touched = () => (this.lastTouch = Date.now());
+    this.registerDomEvent(this.contentEl, "pointerdown", touched);
+    this.registerDomEvent(this.contentEl, "keydown", touched);
+    this.registerDomEvent(document, "visibilitychange", () => {
+      if (document.visibilityState === "visible") this.rollToToday();
+    });
+    this.registerDomEvent(window, "focus", () => this.rollToToday());
+    this.registerInterval(
+      window.setInterval(() => {
+        if (Date.now() - this.lastTouch > 5 * 60 * 1000) this.rollToToday();
+      }, 60 * 1000)
+    );
     // 起動中の create イベントの洪水を避けるため、レイアウトの準備ができてから登録する
     this.app.workspace.onLayoutReady(() => {
       this.registerEvent(this.app.metadataCache.on("changed", (file) => onChange(file)));
@@ -252,8 +301,12 @@ export class CycleView extends ItemView {
 
   /** 自分の書き込みのあと、すぐ描き直す（イベントでの二重描画を抑える）。 */
   private async afterWrite(): Promise<void> {
-    this.selfWriteUntil = Date.now() + 600;
-    window.setTimeout(() => void this.render(), 150);
+    this.refresh.cancel();
+    this.renderQueued = true;
+    window.setTimeout(() => {
+      this.renderQueued = false;
+      void this.render();
+    }, 150);
   }
 
   private async render(): Promise<void> {
@@ -912,8 +965,8 @@ export class CycleView extends ItemView {
             .setTitle("小目標を完了にする")
             .setIcon("check-circle")
             .onClick(async () => {
-              await this.service.setGoalFields(sub.file, { status: "完了" });
-              new Notice(`「${sub.name}」を完了にしました（今週タブの「この週に完了した小目標」から戻せます）`);
+              const removed = await this.service.setGoalStatus(sub, "完了");
+              new Notice(`「${sub.name}」を完了にしました（今週タブの「この週に完了した小目標」から戻せます）${removedNote(removed)}`);
               await this.afterWrite();
             })
         );
@@ -2087,7 +2140,8 @@ export class CycleView extends ItemView {
         };
         const done = actions.createEl("button", { text: "完了" });
         done.onclick = async () => {
-          await this.service.setGoalFields(goal.file, { status: "完了" });
+          const removed = await this.service.setGoalStatus(goal, "完了");
+          new Notice(`「${goal.name}」を完了にしました${removedNote(removed)}`);
           await this.afterWrite();
         };
       });
@@ -2182,8 +2236,8 @@ export class CycleView extends ItemView {
     const actions = card.createDiv({ cls: "lp-cycle-actions" });
     const finish = actions.createEl("button", { text: "完了にする" });
     finish.onclick = async () => {
-      await this.service.setGoalFields(goal.file, { status: "完了" });
-      new Notice(`「${goal.name}」を完了にしました（下の「この週に完了した小目標」から戻せます）`);
+      const removed = await this.service.setGoalStatus(goal, "完了");
+      new Notice(`「${goal.name}」を完了にしました（下の「この週に完了した小目標」から戻せます）${removedNote(removed)}`);
       await this.afterWrite();
     };
   }
@@ -2415,7 +2469,8 @@ export class CycleView extends ItemView {
             if (!next || next === goal.status) {
               return;
             }
-            await this.service.setGoalFields(goal.file, { status: next });
+            const removed = await this.service.setGoalStatus(goal, next);
+            if (removed > 0) new Notice(`「${goal.name}」を${next}にしました${removedNote(removed)}`);
             await this.afterWrite();
           },
         });
@@ -2718,7 +2773,8 @@ export class CycleView extends ItemView {
             .setChecked(s === goal.status)
             .onClick(async () => {
               if (s !== goal.status) {
-                await this.service.setGoalFields(goal.file, { status: s });
+                const removed = await this.service.setGoalStatus(goal, s);
+                if (removed > 0) new Notice(`「${goal.name}」を${s}にしました${removedNote(removed)}`);
                 await this.afterWrite();
               }
             })
@@ -3113,6 +3169,7 @@ export class CycleView extends ItemView {
       window.requestAnimationFrame(grow);
       grows.push(grow);
       area.oninput = () => {
+        if (!this.reviewBase.has(key)) this.reviewBase.set(key, base.get(part.title) ?? "");
         this.reviewDraft.set(key, area.value);
         grow();
       };
@@ -3123,12 +3180,23 @@ export class CycleView extends ItemView {
     let busy = false;
     save.onclick = async () => {
       if (busy) return;
+      // 触った欄だけを書く。比べる元は書き始めたときの中身（描き直しで最新に置き換わっていても衝突に気づけるように。#77）
+      const parts = areas
+        .filter(({ title }) => this.reviewDraft.has(`${week}|${title}`))
+        .map(({ title, area }) => ({ title, body: area.value }));
+      if (parts.length === 0) {
+        new Notice("変えた欄がありません");
+        return;
+      }
       busy = true;
       save.disabled = true;
       try {
-        const parts = areas.map(({ title, area }) => ({ title, body: area.value }));
-        const conflicts = await this.service.writeWeekReview(slot.month, slot.week, week, parts, base);
-        WEEK_REVIEW_PARTS.forEach((p) => this.reviewDraft.delete(`${week}|${p.title}`));
+        const started = new Map(parts.map(({ title }) => [title, this.reviewBase.get(`${week}|${title}`) ?? ""]));
+        const conflicts = await this.service.writeWeekReview(slot.month, slot.week, week, parts, started);
+        parts.forEach(({ title }) => {
+          this.reviewDraft.delete(`${week}|${title}`);
+          this.reviewBase.delete(`${week}|${title}`);
+        });
         new Notice(
           conflicts > 0 ? "保存しました。別の場所で書き換わっていた中身は _system/衝突/ に残しました" : "振り返りを保存しました",
           conflicts > 0 ? 8000 : 3000
@@ -3458,14 +3526,12 @@ export class CycleView extends ItemView {
         // 開いたときはあったのに消えている → ほかで消された。作り直さない
         if (base !== null) return stop();
         if (!filled) return;
-        this.selfWriteUntil = Date.now() + 1500;
         await this.service.ensureFolder(path);
         const text = serializeFoundation("", type, rows);
         file = await this.app.vault.create(path, text);
         base = text;
         return;
       }
-      this.selfWriteUntil = Date.now() + 1500;
       let conflict = false;
       await this.app.vault.process(file as TFile, (current) => {
         if (current !== base) {
@@ -3611,6 +3677,11 @@ const HDB_GROUPS: Array<[string, string, string]> = [
 
 /** 「＋ 目標を追加」（親なし）の入力を出しているとき addingChildOf に入れる印。 */
 const ROOT = "\u0000root";
+
+/** 完了・見送りの知らせに添える文 */
+function removedNote(days: number): string {
+  return days > 0 ? `。明日以降の割り振り ${days} 日分を外しました` : "";
+}
 
 function dueText(left: number): string {
   if (left < 0) {

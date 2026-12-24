@@ -116,7 +116,9 @@ export class GoalEditorModal extends Modal {
     const statusButtons = GOAL_STATUSES.map((s) => {
       const b = seg.createEl("button", { text: s, cls: s === this.goal.status ? "is-active" : "" });
       b.onclick = async () => {
-        await this.setField({ status: s });
+        const removed = await this.service.setGoalStatus(this.goal, s);
+        this.changed = true;
+        if (removed > 0) new Notice(`明日以降の割り振り ${removed} 日分を外しました`);
         this.goal = { ...this.goal, status: s };
         statusButtons.forEach((x) => x.toggleClass("is-active", x === b));
       };

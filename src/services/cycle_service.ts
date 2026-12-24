@@ -26,6 +26,9 @@ import {
   toggleTaskLine,
   goalDayText,
   removeOpenGoalLine,
+  removeOpenGoalLines,
+  checkOpenGoalLines,
+  renameGoalInDaily,
 } from "./cycle_logic";
 
 export type GoalRecord = {
@@ -148,6 +151,30 @@ export class CycleService {
     );
   }
 
+  /** 正規の日次（YYYY-MM-DD.md）だけ。 */
+  private dailyFiles(): TFile[] {
+    return this.filesIn("daily").filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.basename));
+  }
+
+  /**
+   * 目標の状態を変える。小目標を完了・見送りにしたら、明日以降の済んでいない割り振りを外す（残すと達成率と夜の持ち越しに入り続ける）。
+   * 完了なら今日の行は済みにする。過去の日と、小目標につないだ別のタスクは触らない。外した日数を返す。
+   */
+  async setGoalStatus(goal: { file: TFile; name: string; kind: string }, status: string): Promise<number> {
+    await this.setGoalFields(goal.file, { status });
+    if (goal.kind !== "小目標" || (status !== "完了" && status !== "見送り")) return 0;
+    const todayKey = toDateKey(new Date());
+    let removed = 0;
+    for (const daily of this.dailyFiles()) {
+      if (daily.basename > todayKey) {
+        if (await this.edit(daily, (c) => removeOpenGoalLines(c, goal.name))) removed += 1;
+      } else if (daily.basename === todayKey && status === "完了") {
+        await this.edit(daily, (c) => checkOpenGoalLines(c, goal.name));
+      }
+    }
+    return removed;
+  }
+
   /** 目標の md 全体を書き換える（frontmatter の書き込みと同じ列に並べる）。 */
   async processGoal(file: TFile, fn: (content: string) => string): Promise<void> {
     await queued(file.path, () => this.app.vault.process(file, fn));
@@ -192,18 +219,13 @@ export class CycleService {
         })
       ).catch(() => failed.push(child.name));
     }
-    const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const link = new RegExp(`\\[\\[${escaped}(?=[\\]|#])`, "g");
     // 正規の日次（YYYY-MM-DD.md）だけ。iCloud の衝突コピー（「… 2.md」など）は証拠として触らない（#36）
-    for (const daily of this.filesIn("daily").filter((f) => /^\d{4}-\d{2}-\d{2}$/.test(f.basename))) {
+    for (const daily of this.dailyFiles()) {
       const text = await this.app.vault.cachedRead(daily);
-      if (link.test(text)) {
-        link.lastIndex = 0;
-        await queued(daily.path, () => this.app.vault.process(daily, (c) => c.replace(link, `[[${name}`))).catch(() =>
-          failed.push(daily.basename)
-        );
-      }
-      link.lastIndex = 0;
+      if (renameGoalInDaily(text, oldName, name) === text) continue;
+      await queued(daily.path, () => this.app.vault.process(daily, (c) => renameGoalInDaily(c, oldName, name))).catch(() =>
+        failed.push(daily.basename)
+      );
     }
     if (failed.length > 0) {
       throw new Error(`名前は変えましたが、次の参照を直せませんでした（手で [[${oldName}]] を [[${name}]] に）：${failed.join("、")}`);
