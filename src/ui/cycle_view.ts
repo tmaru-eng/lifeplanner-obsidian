@@ -202,10 +202,12 @@ export class CycleView extends ItemView {
     if (toDateKey(this.date) === this.knownToday) this.date = now;
     if (this.week === isoWeek(before)) this.week = isoWeek(now);
     if (this.month === monthKey(before)) this.month = monthKey(now);
-    // 書きかけの1on1は、書いていた週のまま残す
-    const writing = this.reviewWeek ?? isoWeek(before);
-    const hasDraft = Array.from(this.reviewDraft.keys()).some((k) => k.startsWith(`${writing}|`));
-    this.reviewWeek = hasDraft && writing !== isoWeek(now) ? writing : null;
+    // 週が変わったら1on1の欄は今週へ戻す。書きかけがあれば書いていた週のまま。週の途中なら選んだ週を変えない
+    if (isoWeek(before) !== isoWeek(now)) {
+      const writing = this.reviewWeek ?? isoWeek(before);
+      const hasDraft = Array.from(this.reviewDraft.keys()).some((k) => k.startsWith(`${writing}|`));
+      this.reviewWeek = hasDraft ? writing : null;
+    }
     this.knownToday = key;
     void this.render();
   }
@@ -309,14 +311,20 @@ export class CycleView extends ItemView {
     }, 150);
   }
 
-  /** ボタンの書き込みが失敗したら知らせ、md の中身に合わせて描き直す（#84） */
-  private safely<A extends unknown[]>(job: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
+  /**
+   * ボタンの書き込みが失敗したら知らせ、md の中身に合わせて描き直す（#84）。
+   * 入力欄から足すときは redraw を false にする（描き直すと、打った文が消えるため）。
+   */
+  private safely<A extends unknown[]>(
+    job: (...args: A) => Promise<void>,
+    redraw = true
+  ): (...args: A) => Promise<void> {
     return async (...args) => {
       try {
         await job(...args);
       } catch (error) {
         new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
-        await this.afterWrite();
+        if (redraw) await this.afterWrite();
       }
     };
   }
@@ -588,7 +596,7 @@ export class CycleView extends ItemView {
         : await this.editPool(this.freeTaskPath(), (c) => addPoolTask(c, FREE_TASK_HEADING, text), true);
       if (!ok) new Notice("足せませんでした");
       await this.afterWrite();
-    });
+    }, false);
     addBtn.onclick = () => void submit();
     input.onkeydown = (event) => {
       if (event.key === "Enter" && !event.isComposing) void submit();
@@ -1559,7 +1567,7 @@ export class CycleView extends ItemView {
       this.promiseOpen = true;
       new Notice("約束を足しました");
       await this.afterWrite();
-    });
+    }, false);
     btn.onclick = () => void submit();
     what.onkeydown = (event) => {
       if (event.key === "Enter" && !event.isComposing) void submit();
