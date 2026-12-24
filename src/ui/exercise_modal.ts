@@ -153,11 +153,17 @@ export class ExerciseModal extends Modal {
     return this.running;
   }
 
+  /** 描く番号。読み込みを待つ間に次の描画が始まったら、古い方はやめる（二重に並ぶため。#101） */
+  private drawing = 0;
+
   private async draw(skipFlush = false): Promise<void> {
+    const turn = ++this.drawing;
     if (!skipFlush) await this.flush();
+    if (turn !== this.drawing) return;
     const { contentEl } = this;
     contentEl.empty();
     const sections = readExerciseSections(await this.read());
+    if (turn !== this.drawing) return;
     const def = EXERCISES.find((e) => e.title === this.current) ?? EXERCISES[0];
 
     const top = contentEl.createDiv({ cls: "lp-ex-top" });

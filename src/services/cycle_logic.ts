@@ -1,3 +1,4 @@
+import { safeSectionBody } from "./goal_doc";
 import { GOAL_TASK_HEADING, readPoolTasks } from "./task_pool";
 // サイクルタブの純粋関数（Obsidian に依存しない。tests/cycle_logic.test.ts で検証）
 
@@ -442,9 +443,12 @@ export function readSection(content: string, title: string): string {
   return out.join("\n").trim();
 }
 
-/** `## title` の中身を body で置き換える（無ければ末尾に節を足す）。次の `##` 以降は触らない。 */
+/**
+ * `## title` の中身を body で置き換える（無ければ末尾に節を足す）。次の `##` 以降は触らない。
+ * 範囲は readSection と同じ。本文の「# 」「## 」は節を壊すので「### 」にして書く（#102）。
+ */
 export function writeSection(content: string, title: string, body: string): string {
-  const text = body.replace(/\r\n/g, "\n").trim();
+  const text = safeSectionBody(body.replace(/\r\n/g, "\n")).trim();
   const lines = content.split("\n");
   const start = lines.findIndex((raw) => new RegExp(`^##\\s+${title}\\s*$`).test(raw));
   if (start < 0) {
@@ -452,7 +456,7 @@ export function writeSection(content: string, title: string, body: string): stri
   }
   let end = lines.length;
   for (let i = start + 1; i < lines.length; i += 1) {
-    if (/^#{1,2}\s+/.test(lines[i])) {
+    if (/^##\s+/.test(lines[i])) {
       end = i;
       break;
     }
@@ -523,9 +527,9 @@ export function linkTarget(value: unknown): string {
   return match ? linkName(match[1]) : value.trim();
 }
 
-/** ファイル名に使えない文字を除く。 */
+/** ファイル名に使えない文字を除く。先頭の「.」も外す（Obsidian は「.」で始まるファイルを一覧に出さない。#106）。 */
 export function safeFileName(name: string): string {
-  return name.normalize("NFC").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
+  return name.normalize("NFC").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+/, "").trim();
 }
 
 /**

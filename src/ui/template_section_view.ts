@@ -1,4 +1,4 @@
-import { ItemView, MarkdownRenderer, WorkspaceLeaf } from "obsidian";
+import { ItemView, MarkdownRenderer, Notice, WorkspaceLeaf } from "obsidian";
 import type LifePlannerPlugin from "../main";
 import { MarkdownRepository } from "../services/markdown_repository";
 import type { CustomTemplateDefinition } from "../services/section_templates";
@@ -217,10 +217,9 @@ export class TemplateSectionView extends ItemView {
             return;
           }
           this.inputEl.value = "";
-          void this.service.save("");
+          void this.saveBody("", "削除しました");
           updateDisplay();
           setEditMode(false);
-          this.setStatus("削除しました");
         },
       },
     ]);
@@ -229,9 +228,8 @@ export class TemplateSectionView extends ItemView {
       if (!this.service) {
         return;
       }
-      void this.service.save(this.inputEl?.value ?? "");
+      void this.saveBody(this.inputEl?.value ?? "", "保存しました");
       updateDisplay();
-      this.setStatus("保存しました");
     });
     this.inputEl.addEventListener("blur", () => {
       updateDisplay();
@@ -259,11 +257,7 @@ export class TemplateSectionView extends ItemView {
       if (!this.service) {
         return;
       }
-      void this.service.save(this.buildListBody(items)).then(() => {
-        if (showStatus) {
-          this.setStatus("保存しました");
-        }
-      });
+      void this.saveBody(this.buildListBody(items), showStatus ? "保存しました" : "");
     };
 
     const renderRows = (): void => {
@@ -317,11 +311,7 @@ export class TemplateSectionView extends ItemView {
       if (!this.service) {
         return;
       }
-      void this.service.save(this.buildPairBody(items)).then(() => {
-        if (showStatus) {
-          this.setStatus("保存しました");
-        }
-      });
+      void this.saveBody(this.buildPairBody(items), showStatus ? "保存しました" : "");
     };
 
     const renderRows = (): void => {
@@ -395,11 +385,7 @@ export class TemplateSectionView extends ItemView {
       if (!this.service) {
         return;
       }
-      void this.service.save(this.buildPairBody(items)).then(() => {
-        if (showStatus) {
-          this.setStatus("保存しました");
-        }
-      });
+      void this.saveBody(this.buildPairBody(items), showStatus ? "保存しました" : "");
     };
 
     const renderRows = (): void => {
@@ -474,11 +460,7 @@ export class TemplateSectionView extends ItemView {
       if (!this.service) {
         return;
       }
-      void this.service.save(this.buildQaBody(items)).then(() => {
-        if (showStatus) {
-          this.setStatus("保存しました");
-        }
-      });
+      void this.saveBody(this.buildQaBody(items), showStatus ? "保存しました" : "");
     };
 
     const renderRows = (): void => {
@@ -687,6 +669,18 @@ export class TemplateSectionView extends ItemView {
   private autoResizeTextarea(textarea: HTMLTextAreaElement): void {
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
+  }
+
+  /** 書いて結果を知らせる。外で変わっていたら、残した場所も知らせる */
+  private async saveBody(body: string, message: string): Promise<void> {
+    try {
+      const kept = await this.service?.save(body);
+      if (kept) new Notice(`ほかで書き換わっていたので、そちらの中身を ${kept} に残しました`, 10000);
+      if (message) this.setStatus(message);
+    } catch (error) {
+      this.setStatus("保存できませんでした");
+      new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   private setStatus(message: string): void {

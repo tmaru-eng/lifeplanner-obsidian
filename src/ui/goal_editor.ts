@@ -116,9 +116,12 @@ export class GoalEditorModal extends Modal {
     const statusButtons = GOAL_STATUSES.map((s) => {
       const b = seg.createEl("button", { text: s, cls: s === this.goal.status ? "is-active" : "" });
       b.onclick = async () => {
-        const removed = await this.service.setGoalStatus(this.goal, s);
-        this.changed = true;
-        if (removed > 0) new Notice(`明日以降の割り振り ${removed} 日分を外しました`);
+        let removed = 0;
+        const ok = await this.trySave(async () => {
+          removed = await this.service.setGoalStatus(this.goal, s);
+        });
+        if (!ok) return;
+        if (removed > 0) new Notice(`済んでいない割り振り ${removed} 日分を外しました`);
         this.goal = { ...this.goal, status: s };
         statusButtons.forEach((x) => x.toggleClass("is-active", x === b));
       };
@@ -144,15 +147,23 @@ export class GoalEditorModal extends Modal {
         kind.value = this.goal.kind;
         return;
       }
-      await this.setField({ kind: kind.value });
+      if (!(await this.setField({ kind: kind.value }))) {
+        kind.value = this.goal.kind;
+        return;
+      }
       this.goal = { ...this.goal, kind: kind.value };
       fillParents();
       weekField.toggleClass("is-hidden", kind.value !== "小目標");
     };
 
     const due = this.field(grid, "期限").createEl("input", { type: "date" });
-    due.value = /^\d{4}-\d{2}-\d{2}$/.test(String(this.goal.due)) ? String(this.goal.due) : "";
-    due.onchange = () => void this.setField({ due: due.value || null });
+    const showDue = () => (due.value = /^\d{4}-\d{2}-\d{2}$/.test(String(this.goal.due)) ? String(this.goal.due) : "");
+    showDue();
+    due.onchange = async () => {
+      const next = due.value;
+      if (await this.setField({ due: next || null })) this.goal = { ...this.goal, due: next };
+      else showDue();
+    };
 
     const parentField = this.field(grid, "親の目標", "is-wide");
     const parent = parentField.createEl("select");
@@ -170,8 +181,9 @@ export class GoalEditorModal extends Modal {
     };
     fillParents();
     parent.onchange = async () => {
-      await this.setField({ parent: parent.value ? `[[${parent.value}]]` : null });
-      this.goal = { ...this.goal, parent: parent.value };
+      const next = parent.value;
+      if (await this.setField({ parent: next ? `[[${next}]]` : null })) this.goal = { ...this.goal, parent: next };
+      else parent.value = this.goal.parent;
     };
 
     const weekField = this.field(grid, "週（小目標）", "is-wide");
@@ -190,7 +202,11 @@ export class GoalEditorModal extends Modal {
       })
     );
     week.value = this.goal.week ?? "";
-    week.onchange = () => void this.setField({ week: week.value || null });
+    week.onchange = async () => {
+      const next = week.value;
+      if (await this.setField({ week: next || null })) this.goal = { ...this.goal, week: next };
+      else week.value = this.goal.week ?? "";
+    };
 
     // 本文の ## ごとの欄。書くときは、変えた欄だけを最新の md に差し替える。
     // 開いた後に同じ欄が外で書き換わっていたら、外の中身を _system/衝突/ に残してから書く
@@ -323,9 +339,21 @@ export class GoalEditorModal extends Modal {
     return box;
   }
 
-  private async setField(fields: Record<string, string | null>): Promise<void> {
-    await this.service.setGoalFields(this.goal.file as TFile, fields);
+  /** 書けたら true。書けなければ知らせて false（呼び出し側で欄を元の値に戻す。#97） */
+  private async trySave(job: () => Promise<void>): Promise<boolean> {
+    // 途中まで書けていることもあるので、失敗しても閉じたときに描き直す
     this.changed = true;
+    try {
+      await job();
+      return true;
+    } catch (error) {
+      new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+
+  private setField(fields: Record<string, string | null>): Promise<boolean> {
+    return this.trySave(() => this.service.setGoalFields(this.goal.file as TFile, fields));
   }
 
   onClose(): void {

@@ -4082,3 +4082,50 @@ button.lp-goal-day.is-past.is-none { color: var(--text-faint); background: var(-
 @container lpcycle (max-width: 640px) {
   .lp-ex-chip { min-height: 44px; }
 }
+
+.lp-read-error { overflow-wrap: anywhere; }
+
+/* スマホで押す場所の高さを 44px 以上にそろえる（#105） */
+@container lpcycle (max-width: 640px) {
+  .lp-cycle-seg button,
+  .lp-rv-form-head .lp-cycle-seg button,
+  .lp-cycle-stepper button,
+  .lp-cycle-head select,
+  .lp-cycle-add-row input[type="text"],
+  .lp-cycle-add-row select,
+  .lp-cycle-add-row button,
+  .lp-cycle-form input[type="text"],
+  .lp-cycle-form select,
+  .lp-cycle-form button,
+  .lp-board-add input,
+  .lp-board-add select,
+  .lp-board-add button,
+  .lp-board-filter select,
+  .lp-promise-add input,
+  .lp-promise-add button,
+  .lp-cycle-tree-bar button,
+  .lp-cycle-tree-toggle,
+  .lp-cycle-tree-more,
+  .lp-cycle-status-pill,
+  .lp-cycle-actions button,
+  .lp-cycle-subgoal .lp-cycle-actions button,
+  .lp-cycle-chip,
+  button.lp-theme-text {
+    height: auto;
+    min-height: 44px;
+  }
+  .lp-cycle-body summary.lp-cycle-card-head,
+  .lp-cycle-body summary.lp-cal-summary,
+  .lp-cycle-body summary.lp-ex-card-head {
+    min-height: 44px;
+    align-items: center;
+  }
+  .lp-cycle-add-goal > summary { padding: 12px 0; }
+  .lp-board-col.is-empty { padding-top: 0; padding-bottom: 0; }
+  /* 見出しの行を高くしないよう、押せる範囲だけ上下に広げる */
+  .lp-habit-edit-link,
+  .lp-cycle-mission-row .lp-cycle-link {
+    padding: 12px 8px;
+    margin: -12px -8px;
+  }
+}
