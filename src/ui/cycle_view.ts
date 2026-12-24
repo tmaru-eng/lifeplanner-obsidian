@@ -17,9 +17,9 @@ import {
   shiftMonth,
   toDateKey,
   weekDays,
-  weekOfMonth,
   goalDayState,
   isGoalDayTask,
+  clipFileName,
 } from "../services/cycle_logic";
 import { CycleService, DailyRecord, GoalRecord } from "../services/cycle_service";
 import {
@@ -309,6 +309,18 @@ export class CycleView extends ItemView {
     }, 150);
   }
 
+  /** ボタンの書き込みが失敗したら知らせ、md の中身に合わせて描き直す（#84） */
+  private safely<A extends unknown[]>(job: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
+    return async (...args) => {
+      try {
+        await job(...args);
+      } catch (error) {
+        new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}`);
+        await this.afterWrite();
+      }
+    };
+  }
+
   private async render(): Promise<void> {
     if (!this.bodyEl) {
       return;
@@ -567,7 +579,7 @@ export class CycleView extends ItemView {
     goals.forEach((g) => goalSelect.createEl("option", { value: g.name, text: `${g.name}（${g.kind}）` }));
     if (filter && !filter.startsWith("__") && goals.some((g) => g.name === filter)) goalSelect.value = filter;
     const addBtn = addRow.createEl("button", { text: "追加", cls: "mod-cta" });
-    const submit = async () => {
+    const submit = this.safely(async () => {
       const text = input.value.trim();
       if (!text) return;
       const goal = goals.find((g) => g.name === goalSelect.value);
@@ -576,7 +588,7 @@ export class CycleView extends ItemView {
         : await this.editPool(this.freeTaskPath(), (c) => addPoolTask(c, FREE_TASK_HEADING, text), true);
       if (!ok) new Notice("足せませんでした");
       await this.afterWrite();
-    };
+    });
     addBtn.onclick = () => void submit();
     input.onkeydown = (event) => {
       if (event.key === "Enter" && !event.isComposing) void submit();
@@ -641,19 +653,19 @@ export class CycleView extends ItemView {
 
   private taskBoardMenu(task: BoardTask, event: MouseEvent, inToday = false): void {
     const menu = new Menu();
-    const setStatus = async (status: TaskStatus) => {
+    const setStatus = this.safely(async (status: TaskStatus) => {
       const ok = await this.editPool(task.path, (c) => setPoolTaskStatus(c, task.heading, task, status));
       if (!ok) new Notice("行がほかで変わっていました。読み直します");
       else if (status === "done") await this.checkTodayTask(task, true);
       else if (task.status === "done") await this.checkTodayTask(task, false);
       await this.afterWrite();
-    };
+    });
     if (task.status !== "done" && !inToday) {
       menu.addItem((i) =>
         i
           .setTitle("今日のタスクに入れる")
           .setIcon("calendar-plus")
-          .onClick(async () => {
+          .onClick(this.safely(async () => {
             const todayKey = toDateKey(new Date());
             const daily = await this.service.readDaily(todayKey);
             const exists = daily.tasks.some((t) => !t.moved && this.sameTask(t.text, task));
@@ -665,7 +677,7 @@ export class CycleView extends ItemView {
             }
             if (task.status === "pool") await setStatus("todo");
             else await this.afterWrite();
-          })
+          }))
       );
     }
     const labels: Array<[TaskStatus, string, string]> = [
@@ -888,7 +900,7 @@ export class CycleView extends ItemView {
     } else {
       const box = label.createEl("input", { type: "checkbox" });
       box.checked = task.done;
-      box.onchange = async () => {
+      box.onchange = this.safely(async () => {
         if (!daily.file) {
           return;
         }
@@ -900,7 +912,7 @@ export class CycleView extends ItemView {
           await this.syncPoolFromDaily(task.text, box.checked);
         }
         await this.afterWrite();
-      };
+      });
     }
     const text = label.createDiv({ cls: "lp-cycle-task-text" });
     text.createSpan({ text: this.stripLinks(task.text) || task.text });
@@ -924,12 +936,12 @@ export class CycleView extends ItemView {
         attr: { "aria-label": "明日へ回したのを戻す", title: "明日へ回したのを戻す" },
       });
       setIcon(undo, "undo");
-      undo.onclick = async () => {
+      undo.onclick = this.safely(async () => {
         const result = await this.service.undoMoveToNextDay(daily.file as TFile, daily.dateKey, task);
         if (result === "blocked") new Notice("翌日の側で済み・明日へにしてあるので、戻しませんでした");
         else if (result === "failed") new Notice("戻せませんでした。表示を読み直します");
         await this.afterWrite();
-      };
+      });
       return;
     }
     if (task.done || task.moved || !daily.file) {
@@ -940,7 +952,7 @@ export class CycleView extends ItemView {
     if (!carriedOver) {
       const later = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "明日へ回す", title: "明日へ回す" } });
       setIcon(later, "chevrons-right");
-      later.onclick = async () => {
+      later.onclick = this.safely(async () => {
         const ok = await this.service.moveToNextDay(daily.file as TFile, daily.dateKey, task);
         if (!ok) {
           new Notice("移せませんでした。表示を読み直します");
@@ -948,7 +960,7 @@ export class CycleView extends ItemView {
           new Notice("明日へ回しました（行の右の戻すボタンで取り消せます）");
         }
         await this.afterWrite();
-      };
+      });
     }
     // 消すは「…」の中へ（明日へと隣どうしで押し間違えないように。#42）
     const more = actions.createEl("button", { cls: "lp-cycle-icon-btn", attr: { "aria-label": "ほかの操作", title: "ほかの操作" } });
@@ -964,11 +976,11 @@ export class CycleView extends ItemView {
           m
             .setTitle("小目標を完了にする")
             .setIcon("check-circle")
-            .onClick(async () => {
+            .onClick(this.safely(async () => {
               const removed = await this.service.setGoalStatus(sub, "完了");
               new Notice(`「${sub.name}」を完了にしました（今週タブの「この週に完了した小目標」から戻せます）${removedNote(removed)}`);
               await this.afterWrite();
-            })
+            }))
         );
       }
       menu.addItem((m) =>
@@ -976,13 +988,13 @@ export class CycleView extends ItemView {
           .setTitle("消す")
           .setIcon("trash-2")
           .setWarning(true)
-          .onClick(async () => {
+          .onClick(this.safely(async () => {
             if (!window.confirm(`「${this.stripLinks(task.text)}」を消しますか？`)) {
               return;
             }
             await this.service.removeTask(daily.file as TFile, task);
             await this.afterWrite();
-          })
+          }))
       );
       menu.showAtMouseEvent(event);
     };
@@ -1364,7 +1376,7 @@ export class CycleView extends ItemView {
           this.pickGoal(parents, "親の目標を選ぶ", (goal) =>
             void run(`「${goal.name}」の小目標にしました`, `小目標（親 [[${goal.name}]]）`, async () => {
               const created = await this.service.createGoal({
-                name: item.text,
+                name: clipFileName(item.text),
                 kind: "小目標",
                 parent: goal.name,
                 week: isoWeek(new Date()),
@@ -1385,7 +1397,7 @@ export class CycleView extends ItemView {
         .onClick(() =>
           void run("目標にしました（目標タブで親と種類を直せます）", "目標", async () => {
             const created = await this.service.createGoal({
-              name: item.text,
+              name: clipFileName(item.text),
               kind: "月間目標",
               parent: "",
               week: "",
@@ -1515,13 +1527,13 @@ export class CycleView extends ItemView {
       };
     }
     const list = card.createDiv({ cls: "lp-promise-list" });
-    const toggle = async (row: PromiseRow, done: boolean) => {
+    const toggle = this.safely(async (row: PromiseRow, done: boolean) => {
       const ok = await this.editPromises((c) => setPromiseDone(c, row.raw, done));
       if (!ok) new Notice("約束の行がほかで変わっていました。もう一度開き直してください");
       else if (done) this.promiseJustDone.add(promiseKey(row));
       else this.promiseJustDone.delete(promiseKey(row));
       await this.afterWrite();
-    };
+    });
     (this.promiseShowAll ? [...open, ...rows.filter((r) => r.done)] : [...open, ...justDone]).forEach((row) => {
       // 丸で済み／未、文をタップで直す（誤って済みにしないよう分ける）
       const line = list.createDiv({ cls: `lp-promise-line${row.done ? " is-done" : ""}` });
@@ -1541,13 +1553,13 @@ export class CycleView extends ItemView {
     const who = add.createEl("input", { type: "text", attr: { placeholder: "誰と" } });
     const what = add.createEl("input", { type: "text", attr: { placeholder: "何を約束した？" } });
     const btn = add.createEl("button", { text: "追加" });
-    const submit = async () => {
+    const submit = this.safely(async () => {
       if (!what.value.trim()) return;
       await this.addPromise(what.value, who.value);
       this.promiseOpen = true;
       new Notice("約束を足しました");
       await this.afterWrite();
-    };
+    });
     btn.onclick = () => void submit();
     what.onkeydown = (event) => {
       if (event.key === "Enter" && !event.isComposing) void submit();
@@ -1669,7 +1681,7 @@ export class CycleView extends ItemView {
       const mark = b.createSpan({ cls: "lp-habit-mark" });
       setIcon(mark, done ? "check-circle-2" : "circle");
       b.createSpan({ cls: "lp-habit-title", text: h.title });
-      b.onclick = () => void this.setHabit(monday, habits, h.title, day, !done);
+      b.onclick = () => void this.safely(() => this.setHabit(monday, habits, h.title, day, !done))();
     });
   }
 
@@ -1708,7 +1720,7 @@ export class CycleView extends ItemView {
           attr: { "aria-label": `${h.title} ${d}` },
         });
         if (on) setIcon(cell, "check");
-        cell.onclick = () => void this.setHabit(monday, habits, h.title, d, !on);
+        cell.onclick = () => void this.safely(() => this.setHabit(monday, habits, h.title, d, !on))();
       });
     });
   }
@@ -1947,7 +1959,7 @@ export class CycleView extends ItemView {
         this.themeDraft = null;
         if (input.value.trim() !== theme) {
           let ok = true;
-          await this.editShared((c) => {
+          const write = this.editShared((c) => {
             // 開いたときのテーマと今のテーマが違えば上書きしない（#34）
             if ((parseWeeklyShared(c).monthThemes[month] ?? "").trim() !== theme) {
               ok = false;
@@ -1955,6 +1967,15 @@ export class CycleView extends ItemView {
             }
             return setMonthTheme(c, month, input.value);
           });
+          try {
+            await write;
+          } catch (error) {
+            this.themeEditing = true;
+            this.themeDraft = input.value;
+            new Notice(`保存できませんでした：${error instanceof Error ? error.message : String(error)}。入力は欄に残してあります`);
+            await this.afterWrite();
+            return;
+          }
           if (!ok) {
             // 入力は欄に残し、最新のテーマを見比べられるようにする
             this.themeEditing = true;
@@ -2031,10 +2052,10 @@ export class CycleView extends ItemView {
           m
             .setTitle(role || "役割なし")
             .setChecked(goal.role === role)
-            .onClick(async () => {
+            .onClick(this.safely(async () => {
               await this.service.setGoalFields(goal.file, { role: role || null });
               await this.afterWrite();
-            })
+            }))
         )
       );
       menu.showAtMouseEvent(event);
@@ -2045,6 +2066,7 @@ export class CycleView extends ItemView {
 
   private async renderWeek(parent: HTMLElement): Promise<void> {
     const monday = mondayOfIsoWeek(this.week) ?? new Date();
+    const slot = reviewSlot(monday);
     const sunday = addDays(monday, 6);
     const goals = this.service.listGoals();
     const current = this.activeSubGoals(goals, this.week);
@@ -2054,7 +2076,7 @@ export class CycleView extends ItemView {
 
     this.header(
       parent,
-      `${this.week}（${monday.getMonth() + 1}月の${weekOfMonth(monday)}週目）`,
+      `${this.week}（${Number(slot.month.slice(5))}月の${slot.week}週目）`,
       `${monday.getMonth() + 1}/${monday.getDate()} 〜 ${sunday.getMonth() + 1}/${sunday.getDate()}`,
       () => this.moveWeek(-1),
       () => this.moveWeek(1),
@@ -2114,36 +2136,42 @@ export class CycleView extends ItemView {
         label.createSpan({ text: `✓ ${goal.name}` });
         const actions = row.createDiv({ cls: "lp-cycle-actions" });
         const back = actions.createEl("button", { text: "進行中に戻す" });
-        back.onclick = async () => {
+        back.onclick = this.safely(async () => {
           await this.service.setGoalFields(goal.file, { status: "進行中" });
           new Notice(`「${goal.name}」を進行中に戻しました`);
           await this.afterWrite();
-        };
+        });
       });
     }
 
     const prevWeek = shiftIsoWeek(this.week, -1);
     const leftovers = goals.filter((g) => g.kind === "小目標" && g.status === "進行中" && g.week && g.week < this.week);
-    if (leftovers.length > 0) {
+    // 週が未定の小目標は、ここに出さないとどのタブでも目に入らない（#83）
+    const undecided = goals.filter((g) => g.kind === "小目標" && g.status === "進行中" && !g.week);
+    for (const [title, items] of [
+      ["前の週から残っている小目標", leftovers],
+      ["週が未定の小目標", undecided],
+    ] as const) {
+      if (items.length === 0) continue;
       const card = parent.createDiv({ cls: "lp-cycle-card" });
-      card.createDiv({ cls: "lp-cycle-card-title", text: "前の週から残っている小目標" });
-      leftovers.forEach((goal) => {
+      card.createDiv({ cls: "lp-cycle-card-title", text: title });
+      items.forEach((goal) => {
         const row = card.createDiv({ cls: "lp-cycle-row" });
         const label = row.createDiv({ cls: "lp-cycle-row-label" });
         label.createSpan({ text: goal.name });
-        label.createSpan({ cls: "lp-cycle-muted", text: ` ${goal.week === prevWeek ? "先週" : goal.week}` });
+        if (goal.week) label.createSpan({ cls: "lp-cycle-muted", text: ` ${goal.week === prevWeek ? "先週" : goal.week}` });
         const actions = row.createDiv({ cls: "lp-cycle-actions" });
         const move = actions.createEl("button", { text: "この週へ" });
-        move.onclick = async () => {
+        move.onclick = this.safely(async () => {
           await this.service.setGoalFields(goal.file, { week: this.week });
           await this.afterWrite();
-        };
+        });
         const done = actions.createEl("button", { text: "完了" });
-        done.onclick = async () => {
+        done.onclick = this.safely(async () => {
           const removed = await this.service.setGoalStatus(goal, "完了");
           new Notice(`「${goal.name}」を完了にしました${removedNote(removed)}`);
           await this.afterWrite();
-        };
+        });
       });
     }
 
@@ -2203,6 +2231,11 @@ export class CycleView extends ItemView {
 
   setDate(day: Date): void {
     this.date = day;
+    // 日を選んで開いたのに「タスク全体」が出たままにならないように（#81）
+    if (this.plugin.settings.todayMode !== "today") {
+      this.plugin.settings.todayMode = "today";
+      void this.plugin.saveSettings();
+    }
     void this.render();
   }
 
@@ -2235,11 +2268,11 @@ export class CycleView extends ItemView {
     }
     const actions = card.createDiv({ cls: "lp-cycle-actions" });
     const finish = actions.createEl("button", { text: "完了にする" });
-    finish.onclick = async () => {
+    finish.onclick = this.safely(async () => {
       const removed = await this.service.setGoalStatus(goal, "完了");
       new Notice(`「${goal.name}」を完了にしました（下の「この週に完了した小目標」から戻せます）${removedNote(removed)}`);
       await this.afterWrite();
-    };
+    });
   }
 
   /**
@@ -2464,7 +2497,7 @@ export class CycleView extends ItemView {
           source: card,
           dropSelector: ".lp-cycle-column",
           canDrop: (target) => target.dataset.status !== goal.status,
-          onDrop: async ({ target }) => {
+          onDrop: this.safely(async ({ target }) => {
             const next = target?.dataset.status;
             if (!next || next === goal.status) {
               return;
@@ -2472,7 +2505,7 @@ export class CycleView extends ItemView {
             const removed = await this.service.setGoalStatus(goal, next);
             if (removed > 0) new Notice(`「${goal.name}」を${next}にしました${removedNote(removed)}`);
             await this.afterWrite();
-          },
+          }),
         });
         top.createSpan({ cls: `lp-cycle-kind is-k${kindLevel(goal.kind)}`, text: goal.kind || "種類なし" });
         const title = card.createEl("a", { cls: "lp-cycle-goal-name", text: goal.name });
@@ -2641,7 +2674,7 @@ export class CycleView extends ItemView {
           }
           return name !== goal.parent && kindLevel(t.kind) < kindLevel(goal.kind);
         },
-        onDrop: async ({ target, half }) => {
+        onDrop: this.safely(async ({ target, half }) => {
           if (!target) {
             return;
           }
@@ -2673,7 +2706,7 @@ export class CycleView extends ItemView {
             this.goalRoot = null;
           }
           await this.afterWrite();
-        },
+        }),
       });
       const toggle = head.createEl("button", { cls: "lp-cycle-tree-toggle", attr: { "aria-label": open ? "閉じる" : "開く" } });
       if (node.children.length > 0) {
@@ -2771,13 +2804,13 @@ export class CycleView extends ItemView {
           item
             .setTitle(s)
             .setChecked(s === goal.status)
-            .onClick(async () => {
+            .onClick(this.safely(async () => {
               if (s !== goal.status) {
                 const removed = await this.service.setGoalStatus(goal, s);
                 if (removed > 0) new Notice(`「${goal.name}」を${s}にしました${removedNote(removed)}`);
                 await this.afterWrite();
               }
-            })
+            }))
         )
       );
       menu.showAtMouseEvent(event);
@@ -2825,11 +2858,11 @@ export class CycleView extends ItemView {
           item
             .setTitle(title)
             .setIcon(icon)
-            .onClick(async () => {
+            .onClick(this.safely(async () => {
               await this.writeOrders(all, plan);
               this.focusGoal = goal.name;
               await this.afterWrite();
-            })
+            }))
         );
       }
     }

@@ -23,6 +23,8 @@ import {
   taskLineIndex,
   writeSection,
   safeFileName,
+  isConflictCopy,
+  isNameTooLong,
   toggleTaskLine,
   goalDayText,
   removeOpenGoalLine,
@@ -64,11 +66,6 @@ export const CYCLE_FOLDERS = {
   feedback: "フィードバック",
 } as const;
 
-/** iCloud の衝突コピー（「名前 2.md」など）。 */
-export function isConflictCopy(basename: string): boolean {
-  return / \d+$/.test(basename);
-}
-
 /** 同じファイルへの書き込みを順番に流す（プロセスで共有）。 */
 const writeQueue = new Map<string, Promise<unknown>>();
 
@@ -107,14 +104,39 @@ export class CycleService {
   }
 
   conflictCopies(): TFile[] {
+    const goalNames = this.goalNames();
     return (["goals", "daily", "reviews", "feedback"] as const).flatMap((folder) =>
-      this.filesIn(folder).filter((file) => isConflictCopy(file.basename))
+      this.filesIn(folder).filter((file) => isConflictCopy(file.basename, folder === "goals" ? goalNames : undefined))
     );
   }
 
+  private goalNames(): Set<string> {
+    return new Set(this.filesIn("goals").map((file) => file.basename));
+  }
+
+  /** 新しい目標の名前を確かめる（使えなければ理由を投げる）。current は改名前の名前 */
+  private checkGoalName(name: string, current = ""): void {
+    if (!name) {
+      throw new Error("名前が空です");
+    }
+    if (isNameTooLong(name)) {
+      throw new Error("名前が長すぎます（全角でおよそ65字まで）");
+    }
+    const others = this.goalNames();
+    others.delete(current);
+    // 「名前」と「名前 2」が並ぶと、後ろの方が同期の衝突コピーと区別できず一覧から外れる
+    const clash = isConflictCopy(name, others)
+      ? name.replace(/ \d+$/, "")
+      : Array.from(others).find((other) => isConflictCopy(other, new Set([name])));
+    if (clash) {
+      throw new Error(`「${clash}」があるので、この名前は同期の衝突コピーと区別できません。別の名前にしてください`);
+    }
+  }
+
   listGoals(): GoalRecord[] {
+    const names = this.goalNames();
     return this.filesIn("goals")
-      .filter((file) => !isConflictCopy(file.basename))
+      .filter((file) => !isConflictCopy(file.basename, names))
       .map((file) => {
         const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
         const priority = Number(fm.priority);
@@ -183,15 +205,10 @@ export class CycleService {
   /** 目標の名前（ファイル名と「# 名前」）を変える。リンク（子の parent）は Obsidian が直す。 */
   async renameGoal(file: TFile, newName: string): Promise<TFile> {
     const name = safeFileName(newName);
-    if (!name) {
-      throw new Error("名前が空です");
-    }
-    if (isConflictCopy(name)) {
-      throw new Error("名前の最後を「 2」のような数字にしないでください（同期の衝突ファイルと区別できないため）");
-    }
     if (name === file.basename) {
       return file;
     }
+    this.checkGoalName(name, file.basename);
     const path = this.path("goals", name);
     if (this.app.vault.getAbstractFileByPath(path)) {
       throw new Error(`同じ名前の目標があります：${name}`);
@@ -209,7 +226,7 @@ export class CycleService {
     // 子の parent と日次タスクのリンクは名前でたどるので、Obsidian のリンク更新が切れていても必ず直す
     // 途中で失敗しても残りは続け、直せなかったものを知らせる
     const failed: string[] = [];
-    for (const child of this.listGoals().filter((g) => g.parent === oldName && !isConflictCopy(g.file.basename))) {
+    for (const child of this.listGoals().filter((g) => g.parent === oldName)) {
       // 書く直前に確かめ、まだ古い名前を指しているときだけ直す
       await queued(child.file.path, () =>
         this.app.fileManager.processFrontMatter(child.file, (fm: Record<string, unknown>) => {
@@ -262,13 +279,7 @@ export class CycleService {
     origin?: string;
   }): Promise<TFile> {
     const name = safeFileName(input.name);
-    if (!name) {
-      throw new Error("名前が空です");
-    }
-    if (isConflictCopy(name)) {
-      // 「名前 2」は iCloud の衝突コピーと見分けがつかず、一覧から外れてしまう
-      throw new Error("名前の最後を「 2」のような数字にしないでください（同期の衝突ファイルと区別できないため）");
-    }
+    this.checkGoalName(name);
     const path = this.path("goals", name);
     if (this.app.vault.getAbstractFileByPath(path)) {
       throw new Error(`同じ名前の目標があります：${name}`);

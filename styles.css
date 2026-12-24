@@ -4077,3 +4077,8 @@ button.lp-goal-day.is-past.is-none { color: var(--text-faint); background: var(-
 @media (max-width: 600px) {
   .lp-rv-form-field textarea { font-size: 16px; }
 }
+
+/* 演習・記録のチップ：スマホでは 44px 以上（#86） */
+@container lpcycle (max-width: 640px) {
+  .lp-ex-chip { min-height: 44px; }
+}

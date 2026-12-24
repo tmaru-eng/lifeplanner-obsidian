@@ -528,6 +528,36 @@ export function safeFileName(name: string): string {
   return name.normalize("NFC").replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * iCloud の衝突コピー（「名前 2.md」など）。
+ * siblings（同じフォルダの名前）を渡すと、元の「名前」があるときだけ衝突コピーと見なす。
+ * 目標は「体重 65」のように数字で終わる名前を付けるので、必ず渡す（#82）。
+ */
+export function isConflictCopy(basename: string, siblings?: Set<string>): boolean {
+  const match = /^(.*\S) \d+$/.exec(basename);
+  return match !== null && (siblings === undefined || siblings.has(match[1]));
+}
+
+/** 目標のファイル名の上限。iPhone・Mac は255バイトまでなので、「.md」や衝突コピーの番号の分を空けておく（#85） */
+const MAX_NAME_BYTES = 200;
+const nameBytes = (name: string) => new TextEncoder().encode(name).length;
+
+export function isNameTooLong(name: string): boolean {
+  return nameBytes(name) > MAX_NAME_BYTES;
+}
+
+/** 長い文を、目標のファイル名に使える長さに切る（切ったときは末尾に「…」） */
+export function clipFileName(text: string): string {
+  const name = safeFileName(text);
+  if (!isNameTooLong(name)) return name;
+  let out = "";
+  for (const ch of name) {
+    if (nameBytes(`${out}${ch}…`) > MAX_NAME_BYTES) break;
+    out += ch;
+  }
+  return `${out.trim()}…`;
+}
+
 export function daysUntil(due: string | undefined, today: Date): number | null {
   if (!due) {
     return null;

@@ -113,6 +113,9 @@ export const DEFAULT_SETTINGS: LifePlannerSettings = {
   taskBoardFilter: "",
 };
 
+/** scripts/build.mjs が埋める「日時・コミット」 */
+declare const __LP_BUILD__: string | undefined;
+
 export class LifePlannerSettingTab extends PluginSettingTab {
   private plugin: LifePlannerPlugin;
 
@@ -126,6 +129,11 @@ export class LifePlannerSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     containerEl.createEl("h3", { text: "基本設定" });
+
+    // manifest の版は変わらないので、端末に入っているものが最新かはビルドの日時で見分ける（#88）
+    new Setting(containerEl)
+      .setName("版")
+      .setDesc(`${this.plugin.manifest.version}（ビルド ${typeof __LP_BUILD__ === "string" ? __LP_BUILD__ : "不明"}）`);
 
     new Setting(containerEl)
       .setName("週の開始曜日")
