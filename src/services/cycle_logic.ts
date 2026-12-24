@@ -336,6 +336,46 @@ export function removeOpenGoalLine(content: string, name: string): string | null
   return lines.join("\n");
 }
 
+/** 小目標の済んでいない行を全部消す（完了・見送りにした小目標の、先の日の割り振り）。無ければ null */
+export function removeOpenGoalLines(content: string, name: string): string | null {
+  let out: string | null = null;
+  for (let next = removeOpenGoalLine(content, name); next !== null; next = removeOpenGoalLine(next, name)) out = next;
+  return out;
+}
+
+/** 小目標の済んでいない行を済みにする。無ければ null */
+export function checkOpenGoalLines(content: string, name: string): string | null {
+  const targets = parseTasks(content).filter((t) => isGoalDayTask(t, name) && !t.done && !t.moved);
+  if (targets.length === 0) return null;
+  const lines = content.split("\n");
+  targets.forEach((t) => {
+    lines[t.line] = `- [x] ${t.text}`;
+  });
+  return lines.join("\n");
+}
+
+/**
+ * 目標の改名に日次を合わせる：リンク（`[[目標/旧名]]` も）と、小目標そのものの行の文を新しい名前にする。
+ * Obsidian が先にリンクだけ直していることもあるので、文は新旧どちらのリンクでも直す。変わらなければ同じ文字列を返す。
+ */
+export function renameGoalInDaily(content: string, oldName: string, name: string): string {
+  const own = new Map(
+    parseTasks(content)
+      .filter((t) => plainTaskText(t.text) === oldName && (t.links.includes(oldName) || t.links.includes(name)))
+      .map((t) => [t.line, t.text] as const)
+  );
+  const escaped = oldName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const link = new RegExp(`\\[\\[((?:[^\\]|#]*/)?)${escaped}(?=(?:\\.md)?[\\]|#])`, "g");
+  return content
+    .split("\n")
+    .map((raw, i) =>
+      own.has(i)
+        ? raw.replace(/^(- \[.\] ).*$/, (_m, mark: string) => `${mark}${goalDayText(name)}`)
+        : raw.replace(link, (_m, dir: string) => `[[${dir}${name}`)
+    )
+    .join("\n");
+}
+
 /** 同じ文のまだ済んでいないタスク（明日へ送ったもの・済みは除く）が今日のタスク・持ち越しにあるか */
 export function hasOpenTask(content: string, text: string): boolean {
   return parseTasks(content).some((t) => !t.moved && !t.done && t.text === text.trim());
