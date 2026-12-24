@@ -1,5 +1,7 @@
 /** 振り返り・フィードバックの月ファイルを、週の節と小見出しに分ける純粋関数。 */
 
+import { safeSectionBody } from "./goal_doc";
+
 export interface ReviewPart {
   title: string;
   body: string;
@@ -78,8 +80,10 @@ export function upsertWeekReview(
   month: string,
   slotWeek: number,
   week: string,
-  parts: ReviewPart[]
+  input: ReviewPart[]
 ): string {
+  // 本文に「## 」「### 」があると、別の節・小見出しに分かれてしまう（#102）
+  const parts = input.map((p) => ({ title: p.title, body: safeSectionBody(p.body, 3) }));
   const heading = `## ${slotWeek}週目の振り返り（${week}）`;
   const lines = (content || `# 週次振り返り ${month}\n`).replace(/\s+$/, "").split("\n");
   // 節の範囲（コードブロックの中の見出しは数えない）

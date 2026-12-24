@@ -84,8 +84,9 @@ export function parseFoundation(content: string, kind: FoundationKind): string[]
     .slice(2)
     .filter((line) => !/^\s*\|[\s:|-]+\|\s*$/.test(line))
     .map((line) => {
+      // 画面に出さない列（自分で足した列）も後ろに付けておき、書き戻すときに残す（#99）
       const cells = splitCells(line);
-      return Array.from({ length: width }, (_, i) => cells[i] ?? "");
+      return Array.from({ length: Math.max(width, cells.length) }, (_, i) => cells[i] ?? "");
     })
     .filter((row) => row.some((cell) => cell.length > 0));
 }
@@ -95,7 +96,7 @@ function escapeCell(text: string): string {
 }
 
 export function serializeFoundation(content: string, kind: FoundationKind, rows: string[][]): string {
-  const { preamble } = splitPreamble(content);
+  const { preamble, body: before } = splitPreamble(content);
   const head =
     preamble.trim().length > 0 ? preamble.replace(/\s*$/, "\n") : `---\ntags:\n  - lifeplanner\n---\n\n# ${FOUNDATION_HEADINGS[kind]}\n`;
   const kept = rows.filter((row) => row.some((cell) => cell.trim().length > 0));
@@ -104,11 +105,16 @@ export function serializeFoundation(content: string, kind: FoundationKind, rows:
     body = kept.map((row) => `- ${row[0].replace(/\r?\n/g, " ").trim()}`).join("\n");
   } else {
     const cols = FOUNDATION_COLUMNS[kind];
-    const header = `| ${cols.map((c) => c.label).join(" | ")} |`;
-    const sep = `| ${cols.map(() => "---").join(" | ")} |`;
-    body = [header, sep, ...kept.map((row) => `| ${cols.map((_, i) => escapeCell(row[i] ?? "")).join(" | ")} |`)].join(
-      "\n"
-    );
+    const oldHead = splitCells(before.split("\n").find((line) => line.trim().startsWith("|")) ?? "");
+    const filled = (cells: string[]) => cells.reduce((n, cell, i) => (cell.trim() ? i + 1 : n), 0);
+    const width = Math.max(cols.length, filled(oldHead), ...kept.map(filled));
+    const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+    const labels = Array.from({ length: width }, (_, i) => cols[i]?.label ?? escapeCell(oldHead[i] ?? ""));
+    body = [
+      line(labels),
+      line(labels.map(() => "---")),
+      ...kept.map((row) => line(labels.map((_, i) => escapeCell(row[i] ?? "")))),
+    ].join("\n");
   }
   return `${head}\n${body}\n`;
 }

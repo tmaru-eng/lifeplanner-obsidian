@@ -103,11 +103,27 @@ export class CycleService {
     );
   }
 
-  conflictCopies(): TFile[] {
+  /** 同期の衝突コピー。storageDir を渡すと、保存フォルダの `LifePlanner - …` とシートも見る（#94） */
+  conflictCopies(storageDir = ""): TFile[] {
     const goalNames = this.goalNames();
-    return (["goals", "daily", "reviews", "feedback"] as const).flatMap((folder) =>
+    const inCycle = (["goals", "daily", "reviews", "feedback"] as const).flatMap((folder) =>
       this.filesIn(folder).filter((file) => isConflictCopy(file.basename, folder === "goals" ? goalNames : undefined))
     );
+    // 数字で終わる名前を間違えないよう、元の名前があるときだけ衝突コピーと見なす
+    const copiesIn = (path: string, own: (file: TFile) => boolean): TFile[] => {
+      const dir = path ? this.app.vault.getAbstractFileByPath(path) : this.app.vault.getRoot();
+      if (!(dir instanceof TFolder)) return [];
+      const files = dir.children.filter((f): f is TFile => f instanceof TFile && f.extension === "md" && own(f));
+      const names = new Set(files.map((f) => f.basename));
+      return files.filter((f) => isConflictCopy(f.basename, names));
+    };
+    const storage = storageDir.trim().replace(/^\/+|\/+$/g, "");
+    const others = [
+      ...copiesIn(this.root, () => true),
+      ...copiesIn(storage, (f) => f.basename.startsWith("LifePlanner - ")),
+      ...copiesIn(storage ? `${storage}/Templates` : "Templates", () => true),
+    ];
+    return Array.from(new Set([...inCycle, ...others]));
   }
 
   private goalNames(): Set<string> {
@@ -180,7 +196,8 @@ export class CycleService {
 
   /**
    * 目標の状態を変える。小目標を完了・見送りにしたら、明日以降の済んでいない割り振りを外す（残すと達成率と夜の持ち越しに入り続ける）。
-   * 完了なら今日の行は済みにする。過去の日と、小目標につないだ別のタスクは触らない。外した日数を返す。
+   * 今日の行は、完了なら済みにし、見送りなら外す（残すと夜に翌日へ持ち越され続ける。#98）。
+   * 過去の日と、小目標につないだ別のタスクは触らない。外した日数を返す。
    */
   async setGoalStatus(goal: { file: TFile; name: string; kind: string }, status: string): Promise<number> {
     await this.setGoalFields(goal.file, { status });
@@ -188,9 +205,9 @@ export class CycleService {
     const todayKey = toDateKey(new Date());
     let removed = 0;
     for (const daily of this.dailyFiles()) {
-      if (daily.basename > todayKey) {
+      if (daily.basename > todayKey || (daily.basename === todayKey && status === "見送り")) {
         if (await this.edit(daily, (c) => removeOpenGoalLines(c, goal.name))) removed += 1;
-      } else if (daily.basename === todayKey && status === "完了") {
+      } else if (daily.basename === todayKey) {
         await this.edit(daily, (c) => checkOpenGoalLines(c, goal.name));
       }
     }

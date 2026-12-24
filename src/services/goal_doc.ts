@@ -40,8 +40,12 @@ export function readGoalSections(content: string): GoalSection[] {
   });
 }
 
-/** 本文に打った「# 」「## 」は見出しを壊すので「### 」にする（コードブロックの中は除く）。 */
-export function safeSectionBody(body: string): string {
+/**
+ * 本文に打った「# 」「## 」は見出しを壊すので「### 」にする（コードブロックの中は除く）。
+ * level は守る見出しの深さ。3 なら「### 」までを「#### 」にする（小見出しで分ける振り返り用）。
+ */
+export function safeSectionBody(body: string, level: 2 | 3 = 2): string {
+  const heading = new RegExp(`^#{1,${level}}(\\s)`);
   let fence: string | null = null;
   const out = body
     .split("\n")
@@ -51,7 +55,7 @@ export function safeSectionBody(body: string): string {
         fence = fence === null ? m[1][0] : m[1][0] === fence ? null : fence;
         return line;
       }
-      return fence === null ? line.replace(/^#{1,2}(\s)/, "###$1") : line;
+      return fence === null ? line.replace(heading, `${"#".repeat(level + 1)}$1`) : line;
     });
   // 閉じていないコードブロックは閉じる（後ろの見出しがコードの中扱いになって消えるのを防ぐ）
   return fence === null ? out.join("\n") : [...out, fence === "`" ? "```" : "~~~"].join("\n");
